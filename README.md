@@ -73,6 +73,7 @@ Kemampuan katalog & pencarian:
 ├── api/                              # Serverless proxy (kompatibel Vercel)
 ├── public/icon.svg                   # Sumber desain ikon Deddy ST
 ├── scripts/generate-pwa-icons.mjs    # Generator ikon PWA otomatis
+├── scripts/verify-api-sync.mjs       # Verifikasi & stress test 22 penyedia API
 ├── vite.config.ts                    # Vite + vite-plugin-pwa (manifest, workbox)
 ├── NOTICE                            # Atribusi Vela™ dan penyedia data
 └── package.json                      # Termasuk esbuild ^0.27.0 (kompatibel npm & bun)
@@ -124,6 +125,22 @@ cd vela-advanced-by-deddy
 npm install && npm run build
 NODE_ENV=production PORT=3000 pm2 start "npm run start" --name deddy-terminal
 ```
+
+## Verifikasi & Stress Test Penyedia API
+
+Script `scripts/verify-api-sync.mjs` menguji **seluruh 22 penyedia aktif** (Binance Spot + Futures + 21 penyedia finansial) melalui lapisan proxy produksi dengan parameter identik dengan yang dipakai aplikasi (`src/services/apiSyncTester.ts`):
+
+```bash
+node scripts/verify-api-sync.mjs                                     # default: production, 3 round x 4 concurrent
+node scripts/verify-api-sync.mjs --base http://localhost:3000        # uji server lokal
+node scripts/verify-api-sync.mjs --mode stress                       # 6 round x 8 concurrent (stress test)
+node scripts/verify-api-sync.mjs --only okx,binance --mode quick     # subset cepat
+node scripts/verify-api-sync.mjs --out laporan/api-sync              # simpan laporan .json + .md
+```
+
+- Exit code `0` = **zero error** (semua rute lulus setelah retry), `1` = ada kegagalan.
+- Setiap rute diperiksa: HTTP 200 + JSON valid + sanity (harga > 0 / candle tersedia).
+- Catatan: beberapa upstream membatasi akses dari IP datacenter (403/418/402 dari mesin CI lokal); jalankan `--base` production untuk hasil akhir yang authoritative.
 
 ## Lisensi & Atribusi
 
