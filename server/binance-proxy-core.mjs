@@ -60,6 +60,8 @@ export function resolveBinanceProxyRequest(requestUrl) {
     return { ok: false, status: 400, error: 'Invalid URL' };
   }
 
+  /*PROXYFIX*/ for (const k of [...url.searchParams.keys()]) if (k.endsWith('path')) url.searchParams.delete(k);
+
   const match = url.pathname.match(/^\/api\/market\/(spot|futures)(\/.*)$/);
   if (!match) return { ok: false, status: 404, error: 'Rute data tidak dikenal' };
 

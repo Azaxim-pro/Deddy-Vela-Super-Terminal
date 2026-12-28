@@ -141,6 +141,13 @@ export function resolveFinancialProxyRequest(url) {
   const searchParams = new URLSearchParams(parsed.search);
   // Tidak ada key yang diinjeksikan: hanya API publik keyless di allowlist.
   searchParams.delete('_pmkey');
+  // Param internal platform (mis. '...path' / '___path' yang ditambahkan
+  // runtime serverless untuk rute catch-all) tidak boleh diteruskan —
+  // upstream dengan validasi param ketat (mis. DexPaprika, Bank of Canada)
+  // akan menolak request dengan HTTP 400.
+  for (const k of [...searchParams.keys()]) {
+    if (k.endsWith('path')) searchParams.delete(k);
+  }
   const query = searchParams.toString();
   const pathWithQuery = `${rest}${query ? `?${query}` : ''}`;
   const upstreamUrl = `https://${source.host}${source.base}${pathWithQuery}`;
