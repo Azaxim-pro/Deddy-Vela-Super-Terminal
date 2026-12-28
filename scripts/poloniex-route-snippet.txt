@@ -1,0 +1,4 @@
+  { id: 'poloniex', label: 'Poloniex', routes: [
+    { name: 'quote', path: '/api/financial/poloniex/markets/BTC_USDT/price', expect: { path: 'price', gt: 0 } },
+    { name: 'candles', path: '/api/financial/poloniex/markets/BTC_USDT/candles?interval=HOUR_1&limit=10', expect: { minItems: 1 } },
+  ] },
