@@ -4,6 +4,24 @@ const responseCache = new Map();
 const inFlight = new Map();
 const MAX_CACHE_ENTRIES = 512;
 
+// Respons "kosong secara data" (mis. OKX mengembalikan data:[] saat burst
+// rate-limit) tidak boleh di-cache — meng-cache-nya menyebarkan kegagalan
+// transient ke seluruh TTL cache (mis. 15s untuk candle) sehingga retry
+// dan request berikutnya menerima hasil kosong yang sama.
+function isEffectivelyEmpty(body) {
+  if (body.length > 4096) return false;
+  const trimmed = body.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return false;
+  try {
+    const json = JSON.parse(trimmed);
+    if (Array.isArray(json)) return json.length === 0;
+    if (json && typeof json === 'object' && Array.isArray(json.data)) return json.data.length === 0;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 async function requestUpstream(resolved) {
   const timeoutMs = resolved.sourceId === 'biquote' || resolved.sourceId === 'worldbank' ? 15_000 : 10_000;
   const maxAttempts = resolved.sourceId === 'geckoterminal' ? 3 : 2;
@@ -103,7 +121,7 @@ export default {
     });
     if (result.retryAfter) headers.set('Retry-After', result.retryAfter);
 
-    if (result.status === 200 && resolved.cacheTtlMs > 0) {
+    if (result.status === 200 && resolved.cacheTtlMs > 0 && !isEffectivelyEmpty(result.body)) {
       for (const [cacheKey, value] of responseCache) {
         if (value.expiresAt <= now) responseCache.delete(cacheKey);
       }
