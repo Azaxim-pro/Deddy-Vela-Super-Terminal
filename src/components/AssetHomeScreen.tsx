@@ -12,7 +12,9 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { ApiSyncPanel } from './ApiSyncPanel';
 import { AssetLogo } from './AssetLogo';
+import { useApiSyncState } from '../services/apiSyncTester';
 import {
   ASSET_CATEGORIES,
   type AssetCategoryId,
@@ -120,6 +122,7 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
   const [lastUpdatedAt, setLastUpdatedAt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(HOME_PAGE_SIZE);
+  const apiSyncState = useApiSyncState();
   const binanceMapRef = useRef<Map<string, SymbolAsset>>(new Map());
 
   const refresh = useCallback(async (force = false) => {
@@ -343,49 +346,84 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
         </div>
 
         {view === 'providers' && (
-          <section className="pm-rank-section">
-            <div className="pm-section-title">
-              <div>
-                <span>TANPA API KEY</span>
-                <h2>Direktori {TOTAL_API_COUNT} API Publik</h2>
+          <section className="pm-rank-section space-y-5">
+            <ApiSyncPanel onOpenProvider={(id) => onOpenSearch(id)} />
+
+            <div>
+              <div className="pm-section-title">
+                <div>
+                  <span>TANPA API KEY</span>
+                  <h2>Direktori {TOTAL_API_COUNT} API Publik</h2>
+                </div>
+                <Database size={17} />
               </div>
-              <Database size={17} />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => onOpenSearch('binance')}
-                className="text-left p-3 rounded-xl bg-[#121215] border border-white/[0.08] hover:border-[#EAB354]/40 transition-colors space-y-1"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-[#F2F0EB]">{BINANCE_OVERVIEW_META.label}</span>
-                  <span className="text-[11px] font-mono text-[#EAB354]">Bursa</span>
-                </div>
-                <div className="text-[11px] text-stone-400">
-                  {BINANCE_OVERVIEW_META.accessLabel} · {BINANCE_OVERVIEW_META.nativeTimeframes.length} TF native + 5s–30s
-                </div>
-                <div className="text-[11px] text-stone-500 line-clamp-2">{BINANCE_OVERVIEW_META.caveat}</div>
-              </button>
-              {ALL_CHARTABLE_FIN_SOURCES.map((src) => (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                 <button
-                  key={src.id}
                   type="button"
-                  onClick={() => onOpenSearch(src.id)}
+                  onClick={() => onOpenSearch('binance')}
                   className="text-left p-3 rounded-xl bg-[#121215] border border-white/[0.08] hover:border-[#EAB354]/40 transition-colors space-y-1"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-[#F2F0EB] flex items-center gap-2 min-w-0">
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: src.badge }} aria-hidden="true" />
-                      <span className="truncate">{src.label}</span>
+                    <span className="text-sm font-semibold text-[#F2F0EB]">{BINANCE_OVERVIEW_META.label}</span>
+                    <span
+                      className={`text-[11px] font-mono ${
+                        apiSyncState.results.binance?.status === 'pass'
+                          ? 'text-[#22C58B]'
+                          : apiSyncState.results.binance?.status === 'fail'
+                            ? 'text-[#E5484D]'
+                            : 'text-[#EAB354]'
+                      }`}
+                    >
+                      {apiSyncState.results.binance?.status === 'pass'
+                        ? `Lulus ${apiSyncState.results.binance.candles.passed}/${apiSyncState.results.binance.candles.total}`
+                        : apiSyncState.results.binance?.status === 'fail'
+                          ? 'Gagal'
+                          : 'Bursa'}
                     </span>
-                    <span className="text-[10px] font-mono text-stone-400 shrink-0">{GROUP_LABELS[src.group].split(' ')[0]}</span>
                   </div>
                   <div className="text-[11px] text-stone-400">
-                    {src.accessLabel} · {src.nativeTimeframes.length} TF{src.supportsSubMinuteAgg ? ' + 5s–30s' : ''}
+                    {BINANCE_OVERVIEW_META.accessLabel} · {BINANCE_OVERVIEW_META.nativeTimeframes.length} TF native + 5s–30s
                   </div>
-                  <div className="text-[11px] text-stone-500 line-clamp-2">{src.caveat}</div>
+                  <div className="text-[11px] text-stone-500 line-clamp-2">{BINANCE_OVERVIEW_META.caveat}</div>
                 </button>
-              ))}
+                {ALL_CHARTABLE_FIN_SOURCES.map((src) => {
+                  const sync = apiSyncState.results[src.id];
+                  return (
+                    <button
+                      key={src.id}
+                      type="button"
+                      onClick={() => onOpenSearch(src.id)}
+                      className="text-left p-3 rounded-xl bg-[#121215] border border-white/[0.08] hover:border-[#EAB354]/40 transition-colors space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-[#F2F0EB] flex items-center gap-2 min-w-0">
+                          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: src.badge }} aria-hidden="true" />
+                          <span className="truncate">{src.label}</span>
+                        </span>
+                        <span
+                          className={`text-[10px] font-mono shrink-0 ${
+                            sync?.status === 'pass'
+                              ? 'text-[#22C58B]'
+                              : sync?.status === 'fail'
+                                ? 'text-[#E5484D]'
+                                : 'text-stone-400'
+                          }`}
+                        >
+                          {sync?.status === 'pass'
+                            ? `Lulus ${sync.candles.passed}/${sync.candles.total}`
+                            : sync?.status === 'fail'
+                              ? 'Gagal'
+                              : GROUP_LABELS[src.group].split(' ')[0]}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-stone-400">
+                        {src.accessLabel} · {src.nativeTimeframes.length} TF{src.supportsSubMinuteAgg ? ' + 5s–30s' : ''}
+                      </div>
+                      <div className="text-[11px] text-stone-500 line-clamp-2">{src.caveat}</div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </section>
         )}

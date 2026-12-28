@@ -5,32 +5,46 @@ const inFlight = new Map();
 const MAX_CACHE_ENTRIES = 512;
 
 async function requestUpstream(resolved) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8_000);
-  try {
-    const upstream = await fetch(resolved.upstreamUrl, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json, application/xml;q=0.9, */*;q=0.5',
-        'User-Agent': 'DeddySuperTerminal/2.16.0 (financial-proxy)',
-        ...resolved.headers,
-      },
-      signal: controller.signal,
-      redirect: 'error',
-    });
-    const body = await upstream.text();
-    const contentType = upstream.headers.get('content-type') || 'application/json; charset=utf-8';
-    const retryAfter = upstream.headers.get('retry-after') || undefined;
-    return { status: upstream.status, body, contentType, retryAfter };
-  } catch (err) {
-    return {
-      status: 502,
-      body: JSON.stringify({ provider: resolved.sourceId, error: `Sumber tidak dapat dijangkau (${err?.name ?? 'error'})` }),
-      contentType: 'application/json; charset=utf-8',
-    };
-  } finally {
-    clearTimeout(timeout);
+  const timeoutMs = resolved.sourceId === 'biquote' || resolved.sourceId === 'worldbank' ? 15_000 : 10_000;
+  const maxAttempts = resolved.sourceId === 'geckoterminal' ? 3 : 2;
+  let last = {
+    status: 502,
+    body: JSON.stringify({ provider: resolved.sourceId, error: 'Upstream timeout' }),
+    contentType: 'application/json; charset=utf-8',
+  };
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const upstream = await fetch(resolved.upstreamUrl, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json, application/xml;q=0.9, */*;q=0.5',
+          'User-Agent': 'DeddySuperTerminal/2.17.0 (financial-proxy)',
+          ...resolved.headers,
+        },
+        signal: controller.signal,
+        redirect: 'error',
+      });
+      const body = await upstream.text();
+      const contentType = upstream.headers.get('content-type') || 'application/json; charset=utf-8';
+      const retryAfter = upstream.headers.get('retry-after') || undefined;
+      last = { status: upstream.status, body, contentType, retryAfter };
+    } catch (err) {
+      last = {
+        status: 502,
+        body: JSON.stringify({ provider: resolved.sourceId, error: `Sumber tidak dapat dijangkau (${err?.name ?? 'error'})` }),
+        contentType: 'application/json; charset=utf-8',
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+    const retryable = last.status === 429 || last.status === 502 || last.status === 503;
+    if (!retryable || attempt === maxAttempts - 1) return last;
+    const waitMs = last.status === 429 ? 2_000 * (attempt + 1) : 600;
+    await new Promise((r) => setTimeout(r, waitMs));
   }
+  return last;
 }
 
 export default {

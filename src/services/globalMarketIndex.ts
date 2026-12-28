@@ -1227,19 +1227,21 @@ async function fetchFinSourceDrafts(
         break;
       }
       case 'geckoterminal': {
-        const networks = ['eth', 'solana', 'base', 'bsc', 'arbitrum'];
+        const pages = [1, 2];
+        const gtTimeout = Math.max(timeoutMs, 25_000);
         const results = await Promise.allSettled(
-          networks.map((net) =>
-            finGet('geckoterminal', `/networks/${net}/trending_pools?include=base_token,quote_token&page=1`, {
+          pages.map((page) =>
+            finGet('geckoterminal', `/networks/trending_pools?include=base_token,quote_token&page=${page}`, {
               ttlMs: SNAPSHOT_TTL_MS,
-              timeoutMs,
-            }).then((raw) => ({ net, raw: raw as RawObj })),
+              timeoutMs: gtTimeout,
+            }).then((raw) => raw as RawObj),
           ),
         );
+        const seenPools = new Set<string>();
         const collected: RawListingDraft[] = [];
         for (const res of results) {
           if (res.status !== 'fulfilled') continue;
-          const { net, raw } = res.value;
+          const raw = res.value;
           const tokenImages = new Map<string, string>();
           for (const inc of ((raw.included as RawObj[]) ?? [])) {
             const id = String(inc.id ?? '');
@@ -1251,15 +1253,19 @@ async function fetchFinSourceDrafts(
           for (const r of ((raw.data as RawObj[]) ?? [])) {
             const attrs = (r.attributes as RawObj) ?? {};
             const addr = String(attrs.address ?? '');
-            if (!addr) continue;
+            const rels = (r.relationships as RawObj) ?? {};
+            const net = String(((rels.network as RawObj)?.data as RawObj)?.id ?? 'eth');
+            const poolKey = `${net}/${addr}`;
+            if (!addr || seenPools.has(poolKey)) continue;
+            seenPools.add(poolKey);
             const name = String(attrs.name ?? addr.slice(0, 10));
             const [base = name, quote = 'USD'] = name.includes('/') ? name.split('/').map((s) => s.trim()) : [name, 'USD'];
             const volUsd = toFiniteNumber((attrs.volume_usd as RawObj)?.h24);
             const price = toFiniteNumber(attrs.base_token_price_usd);
             const chg = toFiniteNumber((attrs.price_change_percentage as RawObj)?.h24);
-            const baseRel = (((r.relationships as RawObj)?.base_token as RawObj)?.data as RawObj)?.id;
+            const baseRel = ((rels.base_token as RawObj)?.data as RawObj)?.id;
             const logoUrl = typeof baseRel === 'string' ? tokenImages.get(baseRel) : undefined;
-            const inst = makeFinInst('geckoterminal', name, `${net}/${addr}`, `${name} (${net.toUpperCase()} Pool)`, quote, {
+            const inst = makeFinInst('geckoterminal', name, poolKey, `${name} (${net.toUpperCase()} Pool)`, quote, {
               network: net,
               poolAddress: addr,
               logoUrl,
@@ -1268,7 +1274,7 @@ async function fetchFinSourceDrafts(
               sourceId: 'geckoterminal',
               sourceLabel: meta.label,
               badge: meta.badge,
-              nativeSymbol: `${net}/${addr}`,
+              nativeSymbol: poolKey,
               baseAsset: base,
               quoteAsset: quote,
               name: inst.name,

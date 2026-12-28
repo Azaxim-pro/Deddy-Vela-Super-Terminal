@@ -56,13 +56,19 @@ const TICK_ROUTE = /(tickers?|quote|price|orderbook\/level1|bookTicker|allTicker
 export function cacheTtlForPath(pathWithQuery, sourceId = '') {
   // File kurs harian fawaz per-tanggal bersifat immutable
   if (/currency-api@[0-9]{4}-[0-9]{2}-[0-9]{2}\//.test(pathWithQuery)) return 3_600_000;
+  if (sourceId === 'geckoterminal' && /(trending_pools|networks\b)/i.test(pathWithQuery) && !KLINE_ROUTE.test(pathWithQuery)) {
+    return 600_000;
+  }
   if (CATALOG_ROUTE.test(pathWithQuery)) return 300_000;
   if (KLINE_ROUTE.test(pathWithQuery)) {
     // Sub-minute / 1s candles need shorter TTL
-    if (/(interval=(1s|5s|10s)|bar=1s|trade:1m|timeframe=1m)/i.test(pathWithQuery)) return 5_000;
-    if (sourceId === 'geckoterminal' || sourceId === 'dexpaprika') return 30_000;
+    if (/(interval=(1s|5s|10s)|bar=1s|trade:1m|timeframe=1m)/i.test(pathWithQuery)) {
+      return sourceId === 'geckoterminal' ? 60_000 : 5_000;
+    }
+    if (sourceId === 'geckoterminal' || sourceId === 'dexpaprika') return 60_000;
     return 15_000;
   }
+  if (sourceId === 'geckoterminal' && /\/pools\//i.test(pathWithQuery)) return 30_000;
   if (TICK_ROUTE.test(pathWithQuery)) return 4_000;
   if (/(series|country|year|indicator|data\/|observations|companyfacts|companyconcept|report_date|format=json|rates\b)/i.test(pathWithQuery)) {
     return 900_000;

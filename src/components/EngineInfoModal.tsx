@@ -1,22 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import {
   Activity,
-  AlertTriangle,
-  CheckCircle2,
-  Database,
-  Loader2,
-  RefreshCw,
   X,
 } from 'lucide-react';
+import { ApiSyncPanel } from './ApiSyncPanel';
 import {
   BINANCE_OVERVIEW_META,
   FIN_SOURCES,
   FIN_SOURCE_BY_ID,
-  GROUP_LABELS,
-  probeFinSource,
   type FinInstrument,
   type FinSourceId,
-  type SourceProbeResult,
 } from '../services/financialSources';
 import { isSubMinuteTf } from '../services/subMinuteAggregator';
 import type { MarketType, Timeframe, VolumeType } from '../types/market';
@@ -52,10 +45,6 @@ export const EngineInfoModal: React.FC<EngineInfoModalProps> = ({
   streamStatus,
   onOpenProviderSearch,
 }) => {
-  const [probes, setProbes] = useState<Record<string, SourceProbeResult>>({});
-  const [testingIds, setTestingIds] = useState<Record<string, boolean>>({});
-  const [testingAll, setTestingAll] = useState(false);
-
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -81,68 +70,6 @@ export const EngineInfoModal: React.FC<EngineInfoModalProps> = ({
   const isAggActive =
     isSubMinuteTf(timeframe) &&
     !(finInstrument?.sourceId === 'gate' && timeframe === '10s');
-
-  const runProbe = async (id: 'binance' | FinSourceId) => {
-    setTestingIds((prev) => ({ ...prev, [id]: true }));
-    try {
-      const result = await probeFinSource(id);
-      setProbes((prev) => ({ ...prev, [id]: result }));
-    } finally {
-      setTestingIds((prev) => ({ ...prev, [id]: false }));
-    }
-  };
-
-  const runProbeAll = async () => {
-    if (testingAll) return;
-    setTestingAll(true);
-    try {
-      const allIds: Array<'binance' | FinSourceId> = ['binance', ...ACTIVE_SOURCES.map((s) => s.id)];
-      const BATCH = 4;
-      for (let i = 0; i < allIds.length; i += BATCH) {
-        await Promise.all(allIds.slice(i, i + BATCH).map((id) => runProbe(id)));
-      }
-    } finally {
-      setTestingAll(false);
-    }
-  };
-
-  const renderStatusText = (id: 'binance' | FinSourceId) => {
-    if (testingIds[id]) {
-      return (
-        <span className="inline-flex items-center gap-1 text-[#EAB354]">
-          <Loader2 className="w-3 h-3 animate-spin" />
-          Menguji
-        </span>
-      );
-    }
-    const res = probes[id];
-    if (!res) {
-      if (id !== 'binance' && FIN_SOURCE_BY_ID[id]?.accessTier === 'downloader') {
-        return <span className="text-[#EAB354]">Downloader Lokal</span>;
-      }
-      return <span className="text-stone-500">Belum diuji</span>;
-    }
-    if (res.status === 'ok') {
-      return (
-        <span className="inline-flex items-center gap-1 text-[#22C58B]">
-          <CheckCircle2 className="w-3 h-3" />
-          {res.latencyMs != null ? `${res.latencyMs} ms` : 'Terhubung'}
-        </span>
-      );
-    }
-    if (res.status === 'downloader') {
-      return <span className="text-[#EAB354]">Downloader Lokal</span>;
-    }
-    if (res.status === 'rate-limit') {
-      return <span className="text-[#EAB354]">Rate-Limit (429)</span>;
-    }
-    return (
-      <span className="inline-flex items-center gap-1 text-[#E5484D]" title={res.message}>
-        <AlertTriangle className="w-3 h-3" />
-        Gagal
-      </span>
-    );
-  };
 
   const streamLabel =
     streamStatus === 'live'
@@ -264,103 +191,13 @@ export const EngineInfoModal: React.FC<EngineInfoModalProps> = ({
             </div>
           </section>
 
-          {/* 3. Transparent Directory & Manual Live Probe of All 21 PDF APIs */}
-          <section className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Database className="w-4 h-4 text-[#EAB354]" />
-                <h3 className="text-sm font-bold text-[#F2F0EB]">
-                  Status {TOTAL_API_COUNT} API Publik Aktif (Tanpa Key)
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => void runProbeAll()}
-                disabled={testingAll}
-                className="min-h-[36px] px-3 rounded-xl bg-[#0B0B0D] border border-white/[0.12] hover:bg-white/[0.07] text-xs font-semibold text-[#F2F0EB] flex items-center gap-1.5"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${testingAll ? 'animate-spin text-[#EAB354]' : ''}`} />
-                <span>{testingAll ? 'Menguji Semua…' : 'Uji Semua Koneksi'}</span>
-              </button>
-            </div>
-            <p className="text-[11px] text-stone-400">
-              Koneksi tidak diuji otomatis saat halaman dibuka untuk menghindari rate-limit.
-              Status hanya diperbarui dari hasil uji HTTP aktual melalui proxy backend.
-            </p>
-
-            <div className="rounded-xl bg-[#0F0F12] border border-white/[0.08] divide-y divide-white/[0.05] overflow-hidden">
-              {/* Binance Row */}
-              <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenProviderSearch('binance');
-                    onClose();
-                  }}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <div className="font-semibold text-[#F2F0EB] truncate">
-                    1. {BINANCE_OVERVIEW_META.label}
-                  </div>
-                  <div className="text-[11px] text-stone-400 truncate">
-                    {BINANCE_OVERVIEW_META.accessLabel} · Bursa Crypto ·{' '}
-                    {BINANCE_OVERVIEW_META.nativeTimeframes.length} TF native + 5s–30s
-                  </div>
-                </button>
-                <div className="font-mono text-[11px] shrink-0">{renderStatusText('binance')}</div>
-                <button
-                  type="button"
-                  onClick={() => void runProbe('binance')}
-                  disabled={testingIds.binance}
-                  className="min-h-[32px] px-2.5 rounded-lg bg-[#0B0B0D] border border-white/[0.1] hover:bg-white/[0.07] text-[11px] font-semibold text-stone-200 shrink-0"
-                >
-                  Uji
-                </button>
-              </div>
-
-              {/* Active Non-Binance APIs */}
-              {ACTIVE_SOURCES.map((src, idx) => (
-                <div
-                  key={src.id}
-                  className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOpenProviderSearch(src.id);
-                      onClose();
-                    }}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <div className="font-semibold text-[#F2F0EB] flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: src.badge }}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">
-                        {idx + 2}. {src.label}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-stone-400 truncate">
-                      {src.accessLabel} · {GROUP_LABELS[src.group].split(' ')[0]} ·{' '}
-                      {src.nativeTimeframes.length} TF native
-                      {src.supportsSubMinuteAgg ? ' + 5s–30s' : ''}
-                    </div>
-                  </button>
-                  <div className="font-mono text-[11px] shrink-0">{renderStatusText(src.id)}</div>
-                  <button
-                    type="button"
-                    onClick={() => void runProbe(src.id)}
-                    disabled={testingIds[src.id] || src.accessTier === 'downloader'}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-[#0B0B0D] border border-white/[0.1] hover:bg-white/[0.07] disabled:opacity-45 text-[11px] font-semibold text-stone-200 shrink-0"
-                  >
-                    {src.accessTier === 'downloader' ? 'Lokal' : 'Uji'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
+          {/* 3. Shared Deep Sync Test Panel across All 22 Public APIs */}
+          <ApiSyncPanel
+            onOpenProvider={(providerId) => {
+              onOpenProviderSearch(providerId);
+              onClose();
+            }}
+          />
         </div>
       </div>
     </div>

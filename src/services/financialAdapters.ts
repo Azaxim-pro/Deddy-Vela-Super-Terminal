@@ -555,7 +555,7 @@ async function fetchBiquoteCandles(inst: FinInstrument, tf: Timeframe, limit: nu
   const bar = TF_MAP.biquote?.[tf];
   if (!bar) throw new FinFetchError(`Timeframe ${tf} tidak didukung biquote`);
   const enc = encodeURIComponent(inst.native);
-  const raw = (await finGet('biquote', `/${enc}/ohlc?interval=${bar}&limit=${Math.min(limit, 500)}`, { ttlMs: 10_000 })) as unknown;
+  const raw = (await finGet('biquote', `/${enc}/ohlc?interval=${bar}&limit=${Math.min(limit, 500)}`, { ttlMs: 10_000, timeoutMs: 15_000 })) as unknown;
   const rows = Array.isArray(raw)
     ? raw
     : ((raw as Raw)?.bars as unknown[]) ??
@@ -672,7 +672,7 @@ async function fetchGeckoTerminalCandles(inst: FinInstrument, tf: Timeframe, lim
   const spec = pathSpec[tf];
   if (!spec) throw new FinFetchError(`Timeframe ${tf} tidak didukung GeckoTerminal`);
   const path = `/networks/${encodeURIComponent(network)}/pools/${encodeURIComponent(pool)}/ohlcv/${spec.unit}?aggregate=${spec.agg}&limit=${Math.min(limit, 1000)}`;
-  const raw = (await finGet('geckoterminal', path, { ttlMs: 30_000 })) as Raw;
+  const raw = (await finGet('geckoterminal', path, { ttlMs: 60_000, timeoutMs: 30_000 })) as Raw;
   const rows = (((raw.data as Raw)?.attributes as Raw)?.ohlcv_list as number[][]) ?? [];
   return sortAscDedup(
     rows.map((r) =>
@@ -978,11 +978,12 @@ export async function fetchFinQuote(inst: FinInstrument): Promise<FinQuote> {
       return { price: num(entry?.a) };
     }
     case 'biquote': {
-      const raw = (await finGet('biquote', `/${enc}`, { ttlMs: 4_000 })) as Raw;
+      const raw = (await finGet('biquote', `/${enc}`, { ttlMs: 4_000, timeoutMs: 15_000 })) as Raw;
       const bid = num(raw.bid);
       const ask = num(raw.ask);
       const mid = Number.isFinite(bid) && Number.isFinite(ask) ? (bid + ask) / 2 : num(raw.price ?? raw.mid ?? raw.last);
-      return { price: mid };
+      const chg = num(raw.dayDiffPercent);
+      return { price: mid, changePct: Number.isFinite(chg) ? chg : undefined };
     }
     case 'yahoo': {
       const raw = (await finGet('yahoo', `/v8/finance/chart/${enc}?range=1d&interval=5m`, { ttlMs: 15_000 })) as Raw;
@@ -1027,15 +1028,29 @@ export async function fetchFinQuote(inst: FinInstrument): Promise<FinQuote> {
     }
     case 'geckoterminal': {
       const { network, pool } = parsePoolRef(inst);
-      const raw = (await finGet(
-        'geckoterminal',
-        `/networks/${encodeURIComponent(network)}/pools/${encodeURIComponent(pool)}`,
-        { ttlMs: 30_000 },
-      )) as Raw;
-      const attrs = ((raw.data as Raw)?.attributes as Raw) ?? {};
-      const px = num(attrs.base_token_price_usd);
-      const pct = num((attrs.price_change_percentage as Raw)?.h24);
-      return { price: px, changePct: Number.isFinite(pct) ? pct : undefined };
+      try {
+        const raw = (await finGet(
+          'geckoterminal',
+          `/networks/${encodeURIComponent(network)}/pools/${encodeURIComponent(pool)}`,
+          { ttlMs: 60_000, timeoutMs: 25_000 },
+        )) as Raw;
+        const attrs = ((raw.data as Raw)?.attributes as Raw) ?? {};
+        const px = num(attrs.base_token_price_usd);
+        const pct = num((attrs.price_change_percentage as Raw)?.h24);
+        if (Number.isFinite(px) && px > 0) {
+          return { price: px, changePct: Number.isFinite(pct) ? pct : undefined };
+        }
+      } catch (err) {
+        const bars = await fetchGeckoTerminalCandles(inst, '1m', 2).catch(() => []);
+        const lastBar = bars[bars.length - 1];
+        if (lastBar && Number.isFinite(lastBar.close) && lastBar.close > 0) {
+          return { price: lastBar.close };
+        }
+        throw err;
+      }
+      const bars = await fetchGeckoTerminalCandles(inst, '1m', 2);
+      const lastBar = bars[bars.length - 1];
+      return { price: lastBar?.close ?? NaN };
     }
     case 'dexpaprika': {
       const { network, pool } = parsePoolRef(inst);
@@ -1047,6 +1062,27 @@ export async function fetchFinQuote(inst: FinInstrument): Promise<FinQuote> {
       const px = num(raw.last_price_usd ?? (raw.data as Raw)?.last_price_usd);
       const pct = num((raw.last_price_change_24h as number | undefined) ?? ((raw.last_price_usd_change as Raw)?.h24));
       return { price: px, changePct: Number.isFinite(pct) ? pct : undefined };
+    }
+    case 'worldbank': {
+      const [iso = 'IDN', indicator = 'FP.CPI.TOTL.ZG'] = inst.native.split('/');
+      const raw = (await finGet(
+        'worldbank',
+        `/country/${encodeURIComponent(iso)}/indicator/${encodeURIComponent(indicator)}?format=json&per_page=25`,
+        { ttlMs: 900_000, timeoutMs: 15_000 },
+      )) as unknown[];
+      const rows = Array.isArray(raw?.[1]) ? (raw[1] as Array<Raw>) : [];
+      const valid = rows
+        .map((r) => ({ year: Number(r.date), val: num(r.value) }))
+        .filter((r) => Number.isFinite(r.year) && Number.isFinite(r.val))
+        .sort((a, b) => b.year - a.year);
+      if (valid.length === 0) {
+        throw new FinFetchError('Observasi World Bank tidak tersedia');
+      }
+      const latest = valid[0]!;
+      const prev = valid[1];
+      const changePct =
+        prev && prev.val !== 0 ? ((latest.val - prev.val) / Math.abs(prev.val)) * 100 : undefined;
+      return { price: latest.val, changePct };
     }
     case 'fawaz': {
       const from = inst.native.slice(0, 3).toLowerCase();

@@ -676,7 +676,31 @@ async function parseJson(res: Response, sourceId?: FinSourceId): Promise<unknown
   }
 }
 
-/** GET JSON dari sumber finansial publik (tanpa key) dengan cache TTL + dedup + timeout opsional. */
+const sourcePacingQueues = new Map<FinSourceId, Promise<void>>();
+const sourceLastRequestAt = new Map<FinSourceId, number>();
+const CLIENT_MIN_GAP_MS: Partial<Record<FinSourceId, number>> = {
+  geckoterminal: 1_800,
+  coingecko: 600,
+};
+
+async function waitSourcePacing(sourceId: FinSourceId): Promise<void> {
+  const minGap = CLIENT_MIN_GAP_MS[sourceId] ?? 0;
+  if (minGap <= 0) return;
+  const prev = sourcePacingQueues.get(sourceId) ?? Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(async () => {
+      const elapsed = Date.now() - (sourceLastRequestAt.get(sourceId) ?? 0);
+      if (elapsed < minGap) {
+        await new Promise((r) => setTimeout(r, minGap - elapsed));
+      }
+      sourceLastRequestAt.set(sourceId, Date.now());
+    });
+  sourcePacingQueues.set(sourceId, next.catch(() => {}));
+  await next;
+}
+
+/** GET JSON dari sumber finansial publik (tanpa key) dengan cache TTL + dedup + pacing + retry transient + timeout opsional. */
 export async function finGet(
   sourceId: FinSourceId,
   path: string,
@@ -722,7 +746,8 @@ export async function finGet(
     }
   };
 
-  const exec = (async (): Promise<unknown> => {
+  const singleAttempt = async (): Promise<{ usedProxy: boolean; data: unknown }> => {
+    await waitSourcePacing(sourceId);
     const useProxy = (await probeFinancialProxy()) && proxyUsable !== false;
     if (useProxy) {
       const url = `/api/financial/${sourceId}${path}`;
@@ -735,13 +760,34 @@ export async function finGet(
           `HTTP ${res.status}`;
         throw new FinFetchError(String(msg), res.status, sourceId);
       }
-      return data;
+      return { usedProxy: true, data };
     }
     const direct = new URL(`https://${meta.host}${meta.base}${path}`);
     const res = await fetchWithTimeout(direct.toString());
     const data = await parseJson(res, sourceId);
     if (!res.ok) throw new FinFetchError(`HTTP ${res.status}`, res.status, sourceId);
-    return data;
+    return { usedProxy: false, data };
+  };
+
+  const exec = (async (): Promise<unknown> => {
+    const useProxy = (await probeFinancialProxy()) && proxyUsable !== false;
+    // Server proxy sudah menjalankan retry & pacing; hindari amplifikasi 3x3 ke API ketat.
+    const maxAttempts = useProxy ? 1 : (sourceId === 'geckoterminal' ? 3 : 2);
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const out = await singleAttempt();
+        return out.data;
+      } catch (err) {
+        lastErr = err;
+        const status = err instanceof FinFetchError ? err.status : 0;
+        const retryable = status === 429 || status === 502 || status === 503 || status === 504;
+        if (!retryable || attempt === maxAttempts - 1) throw err;
+        const waitMs = status === 429 ? 2_200 * (attempt + 1) : 700 * (attempt + 1);
+        await new Promise((r) => setTimeout(r, waitMs));
+      }
+    }
+    throw lastErr;
   })();
 
   const tracked = exec
@@ -1261,18 +1307,20 @@ export async function fetchLiveCatalog(
         break;
       }
       case 'geckoterminal': {
-        const networks = ['eth', 'solana', 'base', 'bsc', 'arbitrum'];
+        const pages = [1, 2];
         const results = await Promise.allSettled(
-          networks.map((net) =>
-            finGet('geckoterminal', `/networks/${net}/trending_pools?include=base_token,quote_token&page=1`, {
+          pages.map((page) =>
+            finGet('geckoterminal', `/networks/trending_pools?include=base_token,quote_token&page=${page}`, {
               ttlMs: LIVE_CATALOG_TTL_MS,
-            }).then((raw) => ({ net, raw: raw as RawObj })),
+              timeoutMs: 25_000,
+            }).then((raw) => raw as RawObj),
           ),
         );
+        const seenPools = new Set<string>();
         const collected: FinInstrument[] = [];
         for (const r of results) {
           if (r.status !== 'fulfilled') continue;
-          const { net, raw } = r.value;
+          const raw = r.value;
           const tokenImages = new Map<string, string>();
           for (const inc of ((raw.included as Array<RawObj>) ?? [])) {
             const id = String(inc.id ?? '');
@@ -1284,12 +1332,16 @@ export async function fetchLiveCatalog(
           for (const row of ((raw.data as Array<RawObj>) ?? [])) {
             const attrs = (row.attributes as RawObj) ?? {};
             const addr = String(attrs.address ?? '');
-            if (!addr) continue;
+            const rels = (row.relationships as RawObj) ?? {};
+            const net = String(((rels.network as RawObj)?.data as RawObj)?.id ?? 'eth');
+            const poolKey = `${net}/${addr}`;
+            if (!addr || seenPools.has(poolKey)) continue;
+            seenPools.add(poolKey);
             const name = String(attrs.name ?? addr.slice(0, 10));
-            const baseRel = (((row.relationships as RawObj)?.base_token as RawObj)?.data as RawObj)?.id;
+            const baseRel = ((rels.base_token as RawObj)?.data as RawObj)?.id;
             const logoUrl = typeof baseRel === 'string' ? tokenImages.get(baseRel) : undefined;
             collected.push(
-              makeInst('geckoterminal', name, `${net}/${addr}`, `${name} (${net.toUpperCase()} Pool)`, 'USD', {
+              makeInst('geckoterminal', name, poolKey, `${name} (${net.toUpperCase()} Pool)`, 'USD', {
                 network: net,
                 poolAddress: addr,
                 logoUrl,
