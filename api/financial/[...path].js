@@ -59,7 +59,18 @@ async function requestUpstream(resolved) {
     }
     const retryable = last.status === 429 || last.status === 502 || last.status === 503;
     if (!retryable || attempt === maxAttempts - 1) return last;
-    const waitMs = last.status === 429 ? 2_000 * (attempt + 1) : 600;
+    // 429: hormati Retry-After upstream bila wajar; GeckoTerminal (keluarga
+    // CoinGecko, 30 req/menit per IP yang di-share di Vercel) butuh backoff
+    // lebih panjang agar window rate-limit sempat reset sebelum upaya berikut.
+    const retryAfterSec = Number(last.retryAfter);
+    const waitMs = last.status === 429
+      ? Math.min(
+          12_000,
+          Number.isFinite(retryAfterSec) && retryAfterSec > 0 && retryAfterSec <= 12
+            ? retryAfterSec * 1_000
+            : (resolved.sourceId === 'geckoterminal' ? 5_000 : 2_000) * (attempt + 1),
+        )
+      : 600;
     await new Promise((r) => setTimeout(r, waitMs));
   }
   return last;
