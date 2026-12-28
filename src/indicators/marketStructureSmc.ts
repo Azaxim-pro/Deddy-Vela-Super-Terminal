@@ -1,5 +1,5 @@
 /**
- * SMC PRO — Support & Resistance 10 Zona Horizontal (500 Candle History).
+ * Support and Resistance — 10 Zona Horizontal (500 Candle History).
  *
  * Algoritma:
  * 1. Mengambil hingga 500 candle historis terbaru (SNR_HISTORY_LIMIT = 500).

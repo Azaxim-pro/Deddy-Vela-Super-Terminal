@@ -62,14 +62,14 @@ export type FullLayerSettings = {
 
 export type BackgroundLayerSettings = {
   enabled: boolean;
-  opacity: number; // area fill opacity 0..0.9
+  opacity: number; // area fill opacity 0..1
   heightAtr: number;
   smoothing: number;
   sensitivity: number;
   minimumStrength: number;
   showHighlights: boolean;
   highlightColor: string;
-  highlightOpacity: number; // 0..0.9
+  highlightOpacity: number; // 0..1
   showGlow: boolean;
   colors?: Partial<Record<MomentumTone, string>>;
 };
@@ -200,19 +200,19 @@ const COLORS: Required<FullColorSettings> = {
 };
 
 const BG_COLORS: Record<MomentumTone, string> = {
-  BULL_STRONG: '#00E6B2',
-  BULL_WEAK: '#8AF7E1',
-  BEAR_STRONG: '#FF527A',
-  BEAR_RECOVERY: '#FFB86B',
-  NEUTRAL: '#A9BCE0',
+  BULL_STRONG: '#00FFD1',
+  BULL_WEAK: '#9EFFF0',
+  BEAR_STRONG: '#FF2E6E',
+  BEAR_RECOVERY: '#FFC857',
+  NEUTRAL: '#C2D8FF',
 };
 
 function validateSettings(c: CoreSettings): void {
-  if (!Number.isInteger(c.length) || c.length < 2 || c.length > 350) {
-    throw new Error('length must be an integer between 2 and 350');
+  if (!Number.isInteger(c.length) || c.length < 2 || c.length > INDICATOR_HISTORY_LIMIT) {
+    throw new Error(`length must be an integer between 2 and ${INDICATOR_HISTORY_LIMIT}`);
   }
-  if (!Number.isInteger(c.maLength) || c.maLength < 1 || c.maLength > 350) {
-    throw new Error('maLength must be an integer between 1 and 350');
+  if (!Number.isInteger(c.maLength) || c.maLength < 1 || c.maLength > INDICATOR_HISTORY_LIMIT) {
+    throw new Error(`maLength must be an integer between 1 and ${INDICATOR_HISTORY_LIMIT}`);
   }
   for (const [k, v] of Object.entries(c)) {
     if (!Number.isFinite(v) || v <= 0) {
@@ -953,7 +953,7 @@ export function composeTrmArrayPoints(
   inputCorePoints: FullPoint[] | null,
   arraySettings: BackgroundLayerSettings,
 ): TrmArrayEnginePoint[] {
-  // Keep direct callers inside the same 350-bar budget and preserve tail alignment.
+  // Keep direct callers inside the 500-bar budget and preserve tail alignment.
   const dataOffset = Math.max(0, inputData.length - MAX_TRM_HISTORY);
   const data = dataOffset > 0 ? inputData.slice(-MAX_TRM_HISTORY) : inputData;
   const corePoints = inputCorePoints
@@ -1045,11 +1045,31 @@ export function calculateDualSqueezePanel(data: OHLC[], settings: DualSettings):
 }
 
 export function getFullLayerColors(user: FullColorSettings = {}): Required<FullColorSettings> {
-  return { ...COLORS, ...user };
+  return {
+    bullStrong: user.bullStrong ?? COLORS.bullStrong,
+    bullWeak: user.bullWeak ?? COLORS.bullWeak,
+    bearStrong: user.bearStrong ?? COLORS.bearStrong,
+    bearRecovery: user.bearRecovery ?? COLORS.bearRecovery,
+    neutral: user.neutral ?? COLORS.neutral,
+    squeezeOn: user.squeezeOn ?? COLORS.squeezeOn,
+    squeezeOff: user.squeezeOff ?? COLORS.squeezeOff,
+    squeezeNeutral: user.squeezeNeutral ?? COLORS.squeezeNeutral,
+    step: user.step ?? COLORS.step,
+    ma: user.ma ?? COLORS.ma,
+    zigZag: user.zigZag ?? COLORS.zigZag,
+    swingHigh: user.swingHigh ?? COLORS.swingHigh,
+    swingLow: user.swingLow ?? COLORS.swingLow,
+  };
 }
 
-export function getBackgroundLayerColors(user: Partial<Record<MomentumTone, string>> = {}) {
-  return { ...BG_COLORS, ...user };
+export function getBackgroundLayerColors(user: Partial<Record<MomentumTone, string>> = {}): Record<MomentumTone, string> {
+  return {
+    BULL_STRONG: user.BULL_STRONG ?? BG_COLORS.BULL_STRONG,
+    BULL_WEAK: user.BULL_WEAK ?? BG_COLORS.BULL_WEAK,
+    BEAR_STRONG: user.BEAR_STRONG ?? BG_COLORS.BEAR_STRONG,
+    BEAR_RECOVERY: user.BEAR_RECOVERY ?? BG_COLORS.BEAR_RECOVERY,
+    NEUTRAL: user.NEUTRAL ?? BG_COLORS.NEUTRAL,
+  };
 }
 
 export const DEFAULT_DUAL_SETTINGS: DualSettings = {
@@ -1076,14 +1096,14 @@ export const DEFAULT_DUAL_SETTINGS: DualSettings = {
   },
   background: {
     enabled: true,
-    opacity: 0.68,
+    opacity: 0.78,
     heightAtr: 0.6,
     smoothing: 3,
     sensitivity: 4,
     minimumStrength: 0.25,
     showHighlights: true,
-    highlightColor: '#E9FCFF',
-    highlightOpacity: 0.48,
+    highlightColor: '#FFFFFF',
+    highlightOpacity: 0.72,
     showGlow: true,
   },
 };

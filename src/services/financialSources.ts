@@ -490,9 +490,9 @@ export const FIN_SOURCES: ReadonlyArray<FinSourceMeta> = [
     nativeTimeframes: ['1d', '1w', '1M'],
     supportsSubMinuteAgg: false,
     volumeType: 'none',
-    hasLiveCatalog: false,
+    hasLiveCatalog: true,
     symbolHint: 'bitcoin',
-    caveat: 'Legacy tanpa key (CoinGecko Demo sekarang memakai API key). Dipertahankan sebagai fallback agregat harian.',
+    caveat: 'Legacy tanpa key (CoinGecko Demo sekarang memakai API key). Dipertahankan sebagai fallback agregat harian & logo resmi.',
     probePath: '/simple/price?ids=bitcoin&vs_currencies=usd',
   },
 
@@ -514,7 +514,7 @@ export const FIN_SOURCES: ReadonlyArray<FinSourceMeta> = [
     nativeTimeframes: ['1d', '1w', '1M'],
     supportsSubMinuteAgg: false,
     volumeType: 'none',
-    hasLiveCatalog: false,
+    hasLiveCatalog: true,
     symbolHint: 'USDIDR',
     caveat: 'Kurs referensi harian (bukan bid/ask eksekusi broker). Pengelompokan mingguan/bulanan hanya agregasi observasi harian.',
     probePath: '/v2/rates?base=USD&quotes=IDR,EUR',
@@ -854,6 +854,8 @@ export interface FinInstrument {
   /** Metadata tambahan untuk DEX/Makro */
   network?: string;
   poolAddress?: string;
+  /** URL logo aset asli yang disediakan oleh API (bila ada). */
+  logoUrl?: string;
 }
 
 const SUB_MIN_AGG: Timeframe[] = ['5s', '10s', '15s', '30s'];
@@ -886,6 +888,7 @@ function makeInst(
     isCustom?: boolean;
     network?: string;
     poolAddress?: string;
+    logoUrl?: string;
   },
 ): FinInstrument {
   const meta = FIN_SOURCE_BY_ID[sourceId];
@@ -904,6 +907,7 @@ function makeInst(
     isCustom: opts?.isCustom,
     network: opts?.network,
     poolAddress: opts?.poolAddress,
+    logoUrl: opts?.logoUrl,
   };
 }
 
@@ -1066,10 +1070,17 @@ export async function fetchLiveCatalog(
   sourceId: FinSourceId,
   opts: { force?: boolean; maxItems?: number } = {},
 ): Promise<LiveCatalogResult> {
-  const maxItems = opts.maxItems ?? 300;
+  const limit = typeof opts.maxItems === 'number' && Number.isFinite(opts.maxItems) && opts.maxItems > 0
+    ? opts.maxItems
+    : Infinity;
   const cached = liveCatalogCache.get(sourceId);
   if (!opts.force && cached && Date.now() - cached.at < LIVE_CATALOG_TTL_MS) {
-    return { sourceId, items: cached.items, live: cached.live, error: cached.error };
+    return {
+      sourceId,
+      items: Number.isFinite(limit) ? cached.items.slice(0, limit) : cached.items,
+      live: cached.live,
+      error: cached.error,
+    };
   }
 
   const curated = CURATED_INSTRUMENTS.filter((i) => i.sourceId === sourceId);
@@ -1078,12 +1089,14 @@ export async function fetchLiveCatalog(
     return { sourceId, items: curated, live: false };
   }
 
+  const cap = <T,>(arr: T[]): T[] => (Number.isFinite(limit) ? arr.slice(0, limit) : arr);
+
   let liveItems: FinInstrument[] = [];
   try {
     switch (sourceId) {
       case 'okx': {
         const raw = (await finGet('okx', '/public/instruments?instType=SPOT', { ttlMs: LIVE_CATALOG_TTL_MS })) as RawObj;
-        const rows = ((raw.data as Array<RawObj>) ?? []).filter((r) => r.state === 'live').slice(0, maxItems);
+        const rows = cap(((raw.data as Array<RawObj>) ?? []).filter((r) => r.state === 'live'));
         liveItems = rows.map((r) => {
           const id = String(r.instId ?? '');
           const base = String(r.baseCcy ?? id.split('-')[0] ?? id);
@@ -1093,9 +1106,23 @@ export async function fetchLiveCatalog(
         break;
       }
       case 'bybit': {
-        const raw = (await finGet('bybit', '/market/instruments-info?category=spot&limit=500', { ttlMs: LIVE_CATALOG_TTL_MS })) as RawObj;
-        const rows = (((raw.result as RawObj)?.list as Array<RawObj>) ?? []).filter((r) => r.status === 'Trading').slice(0, maxItems);
-        liveItems = rows.map((r) => {
+        const allRows: RawObj[] = [];
+        let cursor = '';
+        for (let page = 0; page < 5; page++) {
+          const q = cursor
+            ? `/market/instruments-info?category=spot&limit=1000&cursor=${encodeURIComponent(cursor)}`
+            : '/market/instruments-info?category=spot&limit=1000';
+          const raw = (await finGet('bybit', q, { ttlMs: LIVE_CATALOG_TTL_MS })) as RawObj;
+          const resObj = (raw.result as RawObj) ?? {};
+          const list = (resObj.list as Array<RawObj>) ?? [];
+          for (const r of list) {
+            if (r.status === 'Trading') allRows.push(r);
+          }
+          const nextCursor = typeof resObj.nextPageCursor === 'string' ? resObj.nextPageCursor.trim() : '';
+          if (!nextCursor || nextCursor === cursor || list.length === 0) break;
+          cursor = nextCursor;
+        }
+        liveItems = cap(allRows).map((r) => {
           const sym = String(r.symbol ?? '');
           const base = String(r.baseCoin ?? sym);
           const quote = String(r.quoteCoin ?? 'USDT');
@@ -1105,7 +1132,7 @@ export async function fetchLiveCatalog(
       }
       case 'gate': {
         const raw = (await finGet('gate', '/spot/currency_pairs', { ttlMs: LIVE_CATALOG_TTL_MS })) as Array<RawObj>;
-        const rows = (Array.isArray(raw) ? raw : []).filter((r) => r.trade_status === 'tradable').slice(0, maxItems);
+        const rows = cap((Array.isArray(raw) ? raw : []).filter((r) => r.trade_status === 'tradable'));
         liveItems = rows.map((r) => {
           const id = String(r.id ?? '');
           const base = String(r.base ?? id.split('_')[0] ?? id);
@@ -1116,7 +1143,7 @@ export async function fetchLiveCatalog(
       }
       case 'kucoin': {
         const raw = (await finGet('kucoin', '/api/v2/symbols', { ttlMs: LIVE_CATALOG_TTL_MS })) as RawObj;
-        const rows = ((raw.data as Array<RawObj>) ?? []).filter((r) => r.enableTrading !== false).slice(0, maxItems);
+        const rows = cap(((raw.data as Array<RawObj>) ?? []).filter((r) => r.enableTrading !== false));
         liveItems = rows.map((r) => {
           const sym = String(r.symbol ?? '');
           const base = String(r.baseCurrency ?? sym.split('-')[0] ?? sym);
@@ -1128,7 +1155,7 @@ export async function fetchLiveCatalog(
       case 'kraken': {
         const raw = (await finGet('kraken', '/AssetPairs', { ttlMs: LIVE_CATALOG_TTL_MS })) as RawObj;
         const result = (raw.result as Record<string, RawObj>) ?? {};
-        liveItems = Object.entries(result).slice(0, maxItems).map(([pairKey, r]) => {
+        liveItems = cap(Object.entries(result)).map(([pairKey, r]) => {
           const wsname = String(r.wsname ?? pairKey);
           const quote = wsname.includes('/') ? wsname.split('/')[1]! : String(r.quote ?? 'USD');
           return makeInst('kraken', wsname, pairKey, `${wsname} (Kraken Spot)`, quote);
@@ -1137,7 +1164,7 @@ export async function fetchLiveCatalog(
       }
       case 'coinbase': {
         const raw = (await finGet('coinbase', '/products', { ttlMs: LIVE_CATALOG_TTL_MS })) as Array<RawObj>;
-        const rows = (Array.isArray(raw) ? raw : []).filter((r) => r.status === 'online').slice(0, maxItems);
+        const rows = cap((Array.isArray(raw) ? raw : []).filter((r) => r.status === 'online'));
         liveItems = rows.map((r) => {
           const id = String(r.id ?? '');
           const base = String(r.base_currency ?? id.split('-')[0] ?? id);
@@ -1149,7 +1176,7 @@ export async function fetchLiveCatalog(
       case 'bitfinex': {
         const raw = (await finGet('bitfinex', '/conf/pub:list:pair:exchange', { ttlMs: LIVE_CATALOG_TTL_MS })) as unknown[][];
         const list = Array.isArray(raw?.[0]) ? raw[0] : [];
-        liveItems = list.slice(0, maxItems).map((item) => {
+        liveItems = cap(list).map((item) => {
           const clean = String(item);
           const native = clean.startsWith('t') ? clean : `t${clean}`;
           const quote = clean.includes(':') ? clean.split(':')[1]! : clean.slice(-3);
@@ -1160,7 +1187,7 @@ export async function fetchLiveCatalog(
       }
       case 'bitget': {
         const raw = (await finGet('bitget', '/api/v2/spot/public/symbols', { ttlMs: LIVE_CATALOG_TTL_MS })) as RawObj;
-        const rows = ((raw.data as Array<RawObj>) ?? []).filter((r) => r.status === 'online').slice(0, maxItems);
+        const rows = cap(((raw.data as Array<RawObj>) ?? []).filter((r) => r.status === 'online'));
         liveItems = rows.map((r) => {
           const sym = String(r.symbol ?? '');
           const base = String(r.baseCoin ?? sym);
@@ -1171,7 +1198,7 @@ export async function fetchLiveCatalog(
       }
       case 'mexc': {
         const raw = (await finGet('mexc', '/exchangeInfo', { ttlMs: LIVE_CATALOG_TTL_MS })) as RawObj;
-        const rows = ((raw.symbols as Array<RawObj>) ?? []).filter((r) => r.status === '1' || r.status === 'ENABLED').slice(0, maxItems);
+        const rows = cap(((raw.symbols as Array<RawObj>) ?? []).filter((r) => r.status === '1' || r.status === 'ENABLED'));
         liveItems = rows.map((r) => {
           const sym = String(r.symbol ?? '');
           const base = String(r.baseAsset ?? sym);
@@ -1182,7 +1209,7 @@ export async function fetchLiveCatalog(
       }
       case 'poloniex': {
         const raw = (await finGet('poloniex', '/markets', { ttlMs: LIVE_CATALOG_TTL_MS })) as Array<RawObj>;
-        const rows = (Array.isArray(raw) ? raw : []).slice(0, maxItems);
+        const rows = cap(Array.isArray(raw) ? raw : []);
         liveItems = rows.map((r) => {
           const sym = String(r.symbol ?? '');
           const base = String(r.baseCurrencyName ?? sym.split('_')[0] ?? sym);
@@ -1193,7 +1220,7 @@ export async function fetchLiveCatalog(
       }
       case 'cryptocom': {
         const raw = (await finGet('cryptocom', '/public/get-instruments', { ttlMs: LIVE_CATALOG_TTL_MS })) as RawObj;
-        const rows = (((raw.result as RawObj)?.data as Array<RawObj>) ?? []).slice(0, maxItems);
+        const rows = cap(((raw.result as RawObj)?.data as Array<RawObj>) ?? []);
         liveItems = rows.map((r) => {
           const id = String(r.symbol ?? r.instrument_name ?? '');
           const base = String(r.base_ccy ?? id.split('_')[0] ?? id);
@@ -1212,8 +1239,7 @@ export async function fetchLiveCatalog(
           const o = entry as RawObj;
           return o?.isActive !== false && o?.hasData !== false;
         });
-        liveItems = activeRows
-          .slice(0, maxItems)
+        liveItems = cap(activeRows)
           .map((entry) => {
             const sym =
               typeof entry === 'string'
@@ -1235,40 +1261,99 @@ export async function fetchLiveCatalog(
         break;
       }
       case 'geckoterminal': {
-        const raw = (await finGet('geckoterminal', '/networks/eth/trending_pools?page=1', { ttlMs: LIVE_CATALOG_TTL_MS })) as RawObj;
-        const rows = ((raw.data as Array<RawObj>) ?? []).slice(0, 60);
-        liveItems = rows.map((r) => {
-          const attrs = (r.attributes as RawObj) ?? {};
-          const addr = String(attrs.address ?? '');
-          const name = String(attrs.name ?? addr.slice(0, 10));
-          return makeInst('geckoterminal', name, `eth/${addr}`, `${name} (ETH Trending Pool)`, 'USD', {
-            network: 'eth',
-            poolAddress: addr,
-          });
-        }).filter((i) => Boolean(i.poolAddress));
+        const networks = ['eth', 'solana', 'base', 'bsc', 'arbitrum'];
+        const results = await Promise.allSettled(
+          networks.map((net) =>
+            finGet('geckoterminal', `/networks/${net}/trending_pools?include=base_token,quote_token&page=1`, {
+              ttlMs: LIVE_CATALOG_TTL_MS,
+            }).then((raw) => ({ net, raw: raw as RawObj })),
+          ),
+        );
+        const collected: FinInstrument[] = [];
+        for (const r of results) {
+          if (r.status !== 'fulfilled') continue;
+          const { net, raw } = r.value;
+          const tokenImages = new Map<string, string>();
+          for (const inc of ((raw.included as Array<RawObj>) ?? [])) {
+            const id = String(inc.id ?? '');
+            const img = (inc.attributes as RawObj)?.image_url;
+            if (id && typeof img === 'string' && /^https?:\/\//i.test(img)) {
+              tokenImages.set(id, img);
+            }
+          }
+          for (const row of ((raw.data as Array<RawObj>) ?? [])) {
+            const attrs = (row.attributes as RawObj) ?? {};
+            const addr = String(attrs.address ?? '');
+            if (!addr) continue;
+            const name = String(attrs.name ?? addr.slice(0, 10));
+            const baseRel = (((row.relationships as RawObj)?.base_token as RawObj)?.data as RawObj)?.id;
+            const logoUrl = typeof baseRel === 'string' ? tokenImages.get(baseRel) : undefined;
+            collected.push(
+              makeInst('geckoterminal', name, `${net}/${addr}`, `${name} (${net.toUpperCase()} Pool)`, 'USD', {
+                network: net,
+                poolAddress: addr,
+                logoUrl,
+              }),
+            );
+          }
+        }
+        liveItems = cap(collected);
         break;
       }
       case 'coinpaprika': {
         const raw = (await finGet('coinpaprika', '/coins', { ttlMs: LIVE_CATALOG_TTL_MS })) as Array<RawObj>;
-        const rows = (Array.isArray(raw) ? raw : []).filter((r) => r.is_active !== false).slice(0, maxItems);
+        const rows = cap((Array.isArray(raw) ? raw : []).filter((r) => r.is_active !== false));
         liveItems = rows.map((r) => {
           const id = String(r.id ?? '');
           const sym = String(r.symbol ?? id.toUpperCase());
           const name = String(r.name ?? id);
-          return makeInst('coinpaprika', `${sym}/USD`, id, `${name} (CoinPaprika Harian)`, 'USD', { seriesKind: 'close' });
+          const logoUrl = id ? `https://static.coinpaprika.com/coin/${id}/logo.png` : undefined;
+          return makeInst('coinpaprika', `${sym}/USD`, id, `${name} (CoinPaprika Harian)`, 'USD', {
+            seriesKind: 'close',
+            logoUrl,
+          });
         });
+        break;
+      }
+      case 'coingecko': {
+        const raw = (await finGet(
+          'coingecko',
+          '/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1',
+          { ttlMs: LIVE_CATALOG_TTL_MS },
+        )) as Array<RawObj>;
+        const rows = cap(Array.isArray(raw) ? raw : []);
+        liveItems = rows.map((r) => {
+          const id = String(r.id ?? '');
+          const sym = String(r.symbol ?? id).toUpperCase();
+          const name = String(r.name ?? id);
+          const img = typeof r.image === 'string' && /^https?:\/\//i.test(r.image) ? r.image : undefined;
+          return makeInst('coingecko', `${sym}/USD`, id, `${name} (CoinGecko)`, 'USD', {
+            seriesKind: 'close',
+            logoUrl: img,
+          });
+        });
+        break;
+      }
+      case 'frankfurter': {
+        const raw = (await finGet('frankfurter', '/v2/currencies', { ttlMs: LIVE_CATALOG_TTL_MS * 4 })) as Array<RawObj>;
+        const rows = Array.isArray(raw) ? raw : [];
+        const items: FinInstrument[] = [];
+        for (const r of rows) {
+          const code = String(r.iso_code ?? '').trim().toUpperCase();
+          const name = String(r.name ?? code);
+          if (!code || code.length < 3 || code === 'USD') continue;
+          items.push(makeInst('frankfurter', `USD/${code}`, `USD${code}`, `${name} per USD (Frankfurter)`, code, { seriesKind: 'close' }));
+        }
+        liveItems = cap(items);
         break;
       }
       case 'bankofcanada': {
         const raw = (await finGet('bankofcanada', '/lists/series/json', { ttlMs: LIVE_CATALOG_TTL_MS })) as RawObj;
         const seriesObj = (raw.series as Record<string, RawObj>) ?? {};
-        liveItems = Object.entries(seriesObj)
-          .filter(([k]) => k.startsWith('FX'))
-          .slice(0, maxItems)
-          .map(([k, v]) => {
-            const label = String(v.label ?? k);
-            return makeInst('bankofcanada', k, k, `${label} (BoC Valet)`, 'CAD', { seriesKind: 'close' });
-          });
+        liveItems = cap(Object.entries(seriesObj).filter(([k]) => k.startsWith('FX'))).map(([k, v]) => {
+          const label = String(v.label ?? k);
+          return makeInst('bankofcanada', k, k, `${label} (BoC Valet)`, 'CAD', { seriesKind: 'close' });
+        });
         break;
       }
       default:
@@ -1392,7 +1477,7 @@ function getAllKnownInstruments(sourceFilter?: FinSourceId): FinInstrument[] {
 
 export function searchFinInstruments(
   query: string,
-  limit = 100,
+  limit = 2000,
   sourceFilter?: FinSourceId,
 ): FinInstrument[] {
   const q = query.trim().toLowerCase();

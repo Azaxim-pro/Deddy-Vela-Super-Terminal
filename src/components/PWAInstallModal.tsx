@@ -80,7 +80,13 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/65 p-2.5 sm:p-4 backdrop-blur-sm"
+      style={{
+        paddingTop: 'max(10px, env(safe-area-inset-top, 0px))',
+        paddingBottom: 'max(10px, env(safe-area-inset-bottom, 0px))',
+        paddingLeft: 'max(10px, env(safe-area-inset-left, 0px))',
+        paddingRight: 'max(10px, env(safe-area-inset-right, 0px))',
+      }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="pm-pwa-install-title"
@@ -91,10 +97,10 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
         }
       }}
     >
-      <div className="animate-modal-in relative w-full max-w-md overflow-hidden rounded-2xl border border-[#EAB354]/25 bg-[#121215] text-[#F2F0EB] shadow-[0_24px_80px_rgba(0,0,0,0.72)]">
-        <div className="pointer-events-none h-[2px] w-full bg-gradient-to-r from-transparent via-[#EAB354] to-transparent opacity-80" />
+      <div className="animate-modal-in relative flex flex-col w-full max-w-md max-h-[calc(100dvh-24px)] overflow-hidden rounded-2xl border border-[#EAB354]/25 bg-[#121215] text-[#F2F0EB] shadow-[0_24px_80px_rgba(0,0,0,0.72)]">
+        <div className="pointer-events-none h-[2px] w-full shrink-0 bg-gradient-to-r from-transparent via-[#EAB354] to-transparent opacity-80" />
 
-        <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] px-5 pt-5 pb-4">
+        <div className="flex items-start justify-between gap-3 shrink-0 border-b border-white/[0.08] px-4 sm:px-5 pt-4 sm:pt-5 pb-3.5 sm:pb-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#EAB354]/30 bg-[#18181C] shadow-[0_0_24px_rgba(234,179,84,0.14)]">
               <img
@@ -127,27 +133,27 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
           </button>
         </div>
 
-        <div className="space-y-4 px-5 py-4">
-          <p className="text-[13px] leading-relaxed text-[#C9C4BA]">
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-3.5 sm:space-y-4 px-4 sm:px-5 py-3.5 sm:py-4">
+          <p className="text-[12.5px] sm:text-[13px] leading-relaxed text-[#C9C4BA]">
             Pasang aplikasi langsung ke perangkat Anda agar terbuka dalam mode{' '}
             <strong className="font-semibold text-[#F5C970]">layar penuh (fullscreen)</strong>{' '}
-            penuh kiri, kanan, atas, dan bawah tanpa bilah alamat browser.
+            rapi kiri, kanan, atas, dan bawah tanpa bilah alamat browser.
           </p>
 
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl border border-white/[0.07] bg-[#18181C] px-2.5 py-2.5 text-center">
+          <div className="grid grid-cols-1 min-[340px]:grid-cols-3 gap-2">
+            <div className="rounded-xl border border-white/[0.07] bg-[#18181C] px-2 py-2 sm:px-2.5 sm:py-2.5 text-center">
               <Maximize size={15} className="mx-auto text-[#F5C970]" />
-              <div className="mt-1.5 text-[11px] font-semibold text-[#F2F0EB]">Layar Penuh</div>
+              <div className="mt-1 text-[11px] font-semibold text-[#F2F0EB]">Layar Penuh</div>
               <div className="mt-0.5 text-[10px] text-[#9A958B]">Edge-to-edge</div>
             </div>
-            <div className="rounded-xl border border-white/[0.07] bg-[#18181C] px-2.5 py-2.5 text-center">
+            <div className="rounded-xl border border-white/[0.07] bg-[#18181C] px-2 py-2 sm:px-2.5 sm:py-2.5 text-center">
               <Smartphone size={15} className="mx-auto text-[#F5C970]" />
-              <div className="mt-1.5 text-[11px] font-semibold text-[#F2F0EB]">Ikon Langsung</div>
+              <div className="mt-1 text-[11px] font-semibold text-[#F2F0EB]">Ikon Langsung</div>
               <div className="mt-0.5 text-[10px] text-[#9A958B]">Layar utama</div>
             </div>
-            <div className="rounded-xl border border-white/[0.07] bg-[#18181C] px-2.5 py-2.5 text-center">
+            <div className="rounded-xl border border-white/[0.07] bg-[#18181C] px-2 py-2 sm:px-2.5 sm:py-2.5 text-center">
               <Download size={15} className="mx-auto text-[#F5C970]" />
-              <div className="mt-1.5 text-[11px] font-semibold text-[#F2F0EB]">Akses Cepat</div>
+              <div className="mt-1 text-[11px] font-semibold text-[#F2F0EB]">Akses Cepat</div>
               <div className="mt-0.5 text-[10px] text-[#9A958B]">Cache lokal</div>
             </div>
           </div>
@@ -223,7 +229,7 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({
           )}
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-white/[0.08] bg-[#0F0F12] px-5 py-4">
+        <div className="flex flex-col gap-2 shrink-0 border-t border-white/[0.08] bg-[#0F0F12] px-4 sm:px-5 py-3.5 sm:py-4">
           {!isInstalled && canPrompt && (
             <button
               type="button"

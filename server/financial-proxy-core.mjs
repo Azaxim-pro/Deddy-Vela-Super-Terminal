@@ -50,7 +50,7 @@ export const FINANCIAL_SOURCES = {
 };
 
 const KLINE_ROUTE = /(candles|kline|candlesticks|OHLC|ohlc|historical|time_series|market_chart|finance\/chart|prices)/i;
-const CATALOG_ROUTE = /(instruments|symbols|products|AssetPairs|currency_pairs|exchangeInfo|markets\b|lists\/series|networks\?page|trending_pools|search\/pools)/i;
+const CATALOG_ROUTE = /(instruments|symbols|products|AssetPairs|currency_pairs|exchangeInfo|markets\b|lists\/series|networks\?page|trending_pools|search\/pools|currencies\b|coins\/markets|\/coins(?:$|\?))/i;
 const TICK_ROUTE = /(tickers?|quote|price|orderbook\/level1|bookTicker|allTickers|biquote)/i;
 
 export function cacheTtlForPath(pathWithQuery, sourceId = '') {

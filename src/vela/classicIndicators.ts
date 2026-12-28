@@ -66,6 +66,7 @@ import type {
   MomentumTone,
 } from '../indicators/types';
 import { validateIndicatorParams } from '../validation/indicatorValidation';
+import { INDICATOR_HISTORY_LIMIT } from '../indicators/history';
 
 export const DEDDY_CLASSIC_PREFIX = 'deddy.';
 export const CLASSIC_INDICATOR_COUNT = INDICATOR_CATALOG.length;
@@ -1173,6 +1174,16 @@ function buildSqueezeMomentum(
   return { paneHint: 'new', series, lines, labels, priceLines };
 }
 
+function brightenHex(hex: string, amount: number): string {
+  const base = hex.trim();
+  if (!HEX_COLOR_RE.test(base)) return base;
+  const f = Math.max(0, Math.min(1, amount));
+  const r = Math.min(255, Math.round(parseInt(base.slice(1, 3), 16) + (255 - parseInt(base.slice(1, 3), 16)) * f));
+  const g = Math.min(255, Math.round(parseInt(base.slice(3, 5), 16) + (255 - parseInt(base.slice(3, 5), 16)) * f));
+  const b = Math.min(255, Math.round(parseInt(base.slice(5, 7), 16) + (255 - parseInt(base.slice(5, 7), 16)) * f));
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
 function buildTrmArray(
   bars: readonly OHLCV[],
   candles: Candle[],
@@ -1182,39 +1193,57 @@ function buildTrmArray(
   const paneId = 'price';
   const out = computeTrmArray(candles, params);
   const boxes: DrawingBox[] = [];
+  const lines: DrawingLine[] = [];
   const backgrounds: Background[] = [];
   if (!out.settings.enabled || bars.length === 0 || out.points.length === 0) {
-    return { paneHint: 'price', boxes, backgrounds };
+    return { paneHint: 'price', boxes, lines, backgrounds };
   }
 
   const stepMs = estimateBarStepMs(bars);
-  const halfStep = Math.max(1, Math.floor(stepMs * 0.45));
-  const opacity = clampNum(out.settings.opacity, 0.68, 0, 0.9);
+  const halfStep = Math.max(1, Math.floor(stepMs * 0.48));
+  const opacity = clampNum(out.settings.opacity, 0.78, 0, 1);
   const showHighlight = out.settings.showHighlights;
   const showGlow = out.settings.showGlow;
-  const hlColor = hexColor(out.settings.highlightColor, '#E9FCFF');
-  const hlOpacity = clampNum(out.settings.highlightOpacity, 0.48, 0, 0.9);
+  const hlColor = hexColor(out.settings.highlightColor, '#FFFFFF');
+  const hlOpacity = clampNum(out.settings.highlightOpacity, 0.72, 0, 1);
 
-  // Limit ribbon boxes to the newest 180 bars to keep rendering crisp and 60fps
+  // Render full 500-candle history (aligned to INDICATOR_HISTORY_LIMIT)
   const bySec = new Map<number, (typeof out.points)[number]>();
   for (const p of out.points) bySec.set(toEpochSec(p.time), p);
 
-  const startIdx = Math.max(0, bars.length - 180);
+  const startIdx = Math.max(0, bars.length - INDICATOR_HISTORY_LIMIT);
+
+  let prevTip: number | null = null;
+  let prevTime: number | null = null;
+  let prevDir: number = 0;
+
   for (let i = startIdx; i < bars.length; i++) {
     const b = bars[i];
     const pt = bySec.get(toEpochSec(b.time));
     const arr = pt?.trmArray;
-    if (!pt || !arr) continue;
-    if (!isFiniteNum(arr.base) || !isFiniteNum(arr.tip)) continue;
+    if (!pt || !arr || !isFiniteNum(arr.base) || !isFiniteNum(arr.tip)) {
+      prevTip = null;
+      prevTime = null;
+      prevDir = 0;
+      continue;
+    }
 
-    const c = toneColor(pt.tone, out.colors);
+    const rawColor = toneColor(pt.tone, out.colors);
+    const brightColor = brightenHex(rawColor, 0.22);
+    const vividCore = brightenHex(rawColor, 0.42);
     const top = Math.max(arr.base, arr.tip);
     const bot = Math.min(arr.base, arr.tip);
-    if (top - bot <= 0) continue;
+    const span = top - bot;
+    if (span <= 0) {
+      prevTip = null;
+      prevTime = null;
+      prevDir = 0;
+      continue;
+    }
 
-    // Optional outer glow halo (trmShowGlow)
+    // 1. Outer luminous halo glow (trmShowGlow)
     if (showGlow && opacity > 0) {
-      const glowPad = (top - bot) * 0.14;
+      const glowPad = span * 0.22;
       boxes.push({
         id: stableId(instanceId, `trm_glow_${i}`),
         paneId,
@@ -1224,7 +1253,7 @@ function buildTrmArray(
         top: top + glowPad,
         bottom: bot - glowPad,
         extend: 'none',
-        bgColor: withAlpha(c, opacity * 0.22),
+        bgColor: withAlpha(brightColor, Math.min(0.45, opacity * 0.26)),
         borderColor: undefined,
         borderWidth: 0,
         borderStyle: 'solid',
@@ -1239,7 +1268,7 @@ function buildTrmArray(
       });
     }
 
-    // Core Liquid Glass fill layers (base -> layer1 -> tip)
+    // 2. Vibrant HD Liquid Glass body + brighter inner core (base -> layer1 -> tip)
     if (opacity > 0) {
       boxes.push({
         id: stableId(instanceId, `trm_${i}`),
@@ -1250,7 +1279,7 @@ function buildTrmArray(
         top,
         bottom: bot,
         extend: 'none',
-        bgColor: withAlpha(c, opacity * 0.52),
+        bgColor: withAlpha(brightColor, Math.min(0.95, opacity * 0.56)),
         borderColor: undefined,
         borderWidth: 0,
         borderStyle: 'solid',
@@ -1276,7 +1305,7 @@ function buildTrmArray(
             top: l1Top,
             bottom: l1Bot,
             extend: 'none',
-            bgColor: withAlpha(c, Math.min(0.95, opacity * 0.42)),
+            bgColor: withAlpha(vividCore, Math.min(0.96, opacity * 0.52)),
             borderColor: undefined,
             borderWidth: 0,
             borderStyle: 'solid',
@@ -1293,8 +1322,8 @@ function buildTrmArray(
       }
     }
 
-    // Specular highlight sheen (trmShowHighlights / trmHighlightColor / trmHighlightOpacity)
-    if (showHighlight && hlOpacity > 0 && isFiniteNum(arr.sheen) && isFiniteNum(arr.layer2)) {
+    // 3. High-gloss specular reflection sheen (layer2 -> tip) & mirror rim (sheen -> tip)
+    if (showHighlight && hlOpacity > 0 && isFiniteNum(arr.layer2)) {
       const sTop = Math.max(arr.layer2, arr.tip);
       const sBot = Math.min(arr.layer2, arr.tip);
       if (sTop > sBot) {
@@ -1307,7 +1336,7 @@ function buildTrmArray(
           top: sTop,
           bottom: sBot,
           extend: 'none',
-          bgColor: withAlpha(hlColor, hlOpacity * 0.5),
+          bgColor: withAlpha(hlColor, Math.min(0.9, hlOpacity * 0.44)),
           borderColor: undefined,
           borderWidth: 0,
           borderStyle: 'solid',
@@ -1321,10 +1350,64 @@ function buildTrmArray(
           overlay: true,
         });
       }
+      if (isFiniteNum(arr.sheen)) {
+        const rTop = Math.max(arr.sheen, arr.tip);
+        const rBot = Math.min(arr.sheen, arr.tip);
+        if (rTop > rBot) {
+          boxes.push({
+            id: stableId(instanceId, `trm_rim_${i}`),
+            paneId,
+            xloc: 'bar_time',
+            left: b.time - halfStep,
+            right: b.time + halfStep,
+            top: rTop,
+            bottom: rBot,
+            extend: 'none',
+            bgColor: withAlpha(hlColor, Math.min(0.98, hlOpacity * 0.85)),
+            borderColor: undefined,
+            borderWidth: 0,
+            borderStyle: 'solid',
+            textSize: 'tiny',
+            hAlign: 'center',
+            vAlign: 'center',
+            wrap: false,
+            fontFamily: 'default',
+            bold: false,
+            italic: false,
+            overlay: true,
+          });
+        }
+      }
     }
+
+    // 4. Crisp glossy HD crest contour line connecting adjacent tips on the same side
+    const curDir = arr.tip >= arr.base ? 1 : -1;
+    if (showHighlight && hlOpacity > 0 && prevTip !== null && prevTime !== null && prevDir === curDir) {
+      lines.push({
+        id: stableId(instanceId, `trm_crest_${i}`),
+        paneId,
+        xloc: 'bar_time',
+        x1: prevTime,
+        y1: prevTip,
+        x2: b.time,
+        y2: arr.tip,
+        extend: 'none',
+        color: withAlpha(brightenHex(hlColor, 0.35), Math.min(0.96, hlOpacity * 0.9)),
+        invisible: false,
+        width: 1.5,
+        style: 'solid',
+        arrowLeft: false,
+        arrowRight: false,
+        overlay: true,
+      });
+    }
+
+    prevTip = arr.tip;
+    prevTime = b.time;
+    prevDir = curDir;
   }
 
-  return { paneHint: 'price', boxes, backgrounds };
+  return { paneHint: 'price', boxes, lines, backgrounds };
 }
 
 function buildHorizontalLines(
@@ -1467,17 +1550,17 @@ const CUSTOM_INPUT_META: Record<string, CustomInputMeta> = {
 
   // ---- TRM Array (trm_array) ----
   trmEnabled: { title: 'Aktifkan TRM Array', tab: 'Parameter', group: 'Engine' },
-  trmLength: { title: 'TRM Array Length', min: 2, max: 350, step: 1, tab: 'Parameter', group: 'Engine' },
+  trmLength: { title: 'TRM Array Length', min: 2, max: 500, step: 1, tab: 'Parameter', group: 'Engine' },
   trmBbMult: { title: 'BB Multiplier Array', min: 0.1, max: 20, step: 0.1, tab: 'Parameter', group: 'Engine' },
   trmKcMult: { title: 'KC Multiplier Array', min: 0.1, max: 20, step: 0.1, tab: 'Parameter', group: 'Engine' },
   trmHeightAtr: { title: 'Array Height (ATR)', min: 0.05, max: 1.5, step: 0.05, tab: 'Parameter', group: 'Gelombang' },
-  trmOpacity: { title: 'Array Fill Opacity', min: 0, max: 0.9, step: 0.01, tab: 'Parameter', group: 'Gelombang' },
+  trmOpacity: { title: 'Array Fill Opacity', min: 0, max: 1, step: 0.01, tab: 'Parameter', group: 'Gelombang' },
   trmSmoothing: { title: 'Momentum Smoothing', min: 1, max: 20, step: 1, tab: 'Parameter', group: 'Gelombang' },
   trmSensitivity: { title: 'Momentum Sensitivity', min: 0.5, max: 12, step: 0.5, tab: 'Parameter', group: 'Gelombang' },
   trmMinimumStrength: { title: 'Minimum Wave Strength', min: 0, max: 0.75, step: 0.05, tab: 'Parameter', group: 'Gelombang' },
   trmShowHighlights: { title: 'Tampilkan Glass Highlights', tab: 'Gaya', group: 'Efek Kaca & Glow' },
   trmHighlightColor: { title: 'Warna Highlight', tab: 'Gaya', group: 'Efek Kaca & Glow' },
-  trmHighlightOpacity: { title: 'Opasitas Highlight', min: 0, max: 0.9, step: 0.05, tab: 'Gaya', group: 'Efek Kaca & Glow' },
+  trmHighlightOpacity: { title: 'Opasitas Highlight', min: 0, max: 1, step: 0.05, tab: 'Gaya', group: 'Efek Kaca & Glow' },
   trmShowGlow: { title: 'Tampilkan Outer Glow', tab: 'Gaya', group: 'Efek Kaca & Glow' },
   trmBullStrongColor: { title: 'Bull Strong', tab: 'Gaya', group: 'Palet Tone' },
   trmBullWeakColor: { title: 'Bull Weak', tab: 'Gaya', group: 'Palet Tone' },
@@ -1485,7 +1568,7 @@ const CUSTOM_INPUT_META: Record<string, CustomInputMeta> = {
   trmBearRecoveryColor: { title: 'Bear Recovery', tab: 'Gaya', group: 'Palet Tone' },
   trmNeutralColor: { title: 'Neutral', tab: 'Gaya', group: 'Palet Tone' },
 
-  // ---- SMC Pro SnR 10 Zona (market_structure_smc) ----
+  // ---- Support and Resistance 10 Zona (market_structure_smc) ----
   snrLookback: { title: 'Riwayat Candle (maks 500)', min: 10, max: 500, step: 10, tab: 'SnR', group: 'Zona Support & Resistance' },
   snrGapRatio: { title: 'Ukuran Gap Seragam (rasio rentang)', min: 0.01, max: 0.08, step: 0.005, tab: 'SnR', group: 'Zona Support & Resistance' },
   snrExtendRightBars: { title: 'Perpanjang ke Kanan (bar)', min: 0, max: 24, step: 1, tab: 'SnR', group: 'Zona Support & Resistance' },
@@ -1649,7 +1732,7 @@ export function registerAllClassicIndicators(): number {
 /**
  * Hubungkan tombol gear / double-click / object-tree settings di Vela™ untuk
  * seluruh indikator `deddy.<id>` agar membuka modal kustomisasi penuh yang sama
- * persis dengan engine Klasik (TRM Candles, TRM Array, SMC Pro, dst.).
+ * persis dengan engine Klasik (TRM Candles, TRM Array, Support and Resistance, dst.).
  */
 export function registerClassicIndicatorSettings(
   onOpen: (indicator: LegendIndicatorInfo) => void,

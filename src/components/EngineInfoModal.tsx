@@ -200,7 +200,7 @@ export const EngineInfoModal: React.FC<EngineInfoModalProps> = ({
               </span>
             </div>
             <p className="text-xs text-stone-400 leading-relaxed">
-              70+ indikator bawaan plus seluruh 68 indikator kustom (termasuk SMC PRO 10-Zona SnR 500 candle,
+              70+ indikator bawaan plus seluruh 68 indikator kustom (termasuk Support and Resistance 10 Zona 500 candle,
               TRM, Volume Profile, VWAP, BB+SMMA, Quant), overlay order paper trading multi-provider,
               pengaturan warna candle, crosshair ON/OFF, auto-fit, alat gambar lengkap, dan jembatan {TOTAL_API_COUNT} API publik aktif.
             </p>

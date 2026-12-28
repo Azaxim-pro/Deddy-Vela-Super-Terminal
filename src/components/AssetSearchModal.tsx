@@ -11,6 +11,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import { AssetLogo } from './AssetLogo';
 import { PanelLoadVeil, usePanelBoot } from './PanelLoadVeil';
 import {
   ASSET_CATEGORIES,
@@ -67,7 +68,7 @@ interface AssetSearchModalProps {
   onSelectFinInstrument?: (inst: FinInstrument) => void;
 }
 
-const CHARTABLE_FIN_SOURCES = FIN_SOURCES.filter((s) => s.chartable && s.inPdfReport);
+const CHARTABLE_FIN_SOURCES = FIN_SOURCES.filter((s) => s.chartable);
 
 const VOLUME_LABEL: Record<VolumeType, string> = {
   base_trade: 'Vol: Trade',
@@ -86,8 +87,8 @@ const KIND_LABEL: Record<GlobalAssetKind, string> = {
   downloader: 'Lokal',
 };
 
-const DEFAULT_GLOBAL_LIMIT = 60;
-const QUERY_GLOBAL_LIMIT = 400;
+const GLOBAL_PAGE_SIZE = 120;
+const FIN_PAGE_SIZE = 120;
 
 function formatListingVolume(listing: GlobalSourceListing): string {
   if (listing.hasVolume && listing.volumeUsd > 0) {
@@ -118,6 +119,8 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
   const [query, setQuery] = useState(initialQuery);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [visibleGlobalCount, setVisibleGlobalCount] = useState(GLOBAL_PAGE_SIZE);
+  const [visibleFinCount, setVisibleFinCount] = useState(FIN_PAGE_SIZE);
 
   // Global multi-API index state
   const [snapshot, setSnapshot] = useState<GlobalMarketSnapshot | null>(() =>
@@ -149,6 +152,8 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
     setCustomError(null);
     setSelectionError(null);
     setSelectedIndex(0);
+    setVisibleGlobalCount(GLOBAL_PAGE_SIZE);
+    setVisibleFinCount(FIN_PAGE_SIZE);
     if (window.matchMedia('(pointer: fine)').matches) {
       setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 20);
     }
@@ -219,7 +224,7 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
       setFinLive(res.live);
       setFinError(res.error ?? null);
     } catch (err) {
-      setFinItems(searchFinInstruments('', 200, sourceId));
+      setFinItems(searchFinInstruments('', 5000, sourceId));
       setFinLive(false);
       setFinError(err instanceof Error ? err.message : 'Gagal memuat katalog live');
     } finally {
@@ -271,13 +276,18 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
 
   const rankedGlobalRows = useMemo(() => {
     if (!queryValidation.ok) return [];
-    const limit = hasQuery ? QUERY_GLOBAL_LIMIT : (scope === 'favorites' ? 200 : DEFAULT_GLOBAL_LIMIT);
-    return rankGlobalAssets(scopeFilteredItems, queryValidation.value, limit);
-  }, [scopeFilteredItems, queryValidation, hasQuery, scope]);
+    // limit=0 returns ALL matching assets across all 22 APIs; rendered in chunks for smoothness.
+    return rankGlobalAssets(scopeFilteredItems, queryValidation.value, 0);
+  }, [scopeFilteredItems, queryValidation]);
+
+  const visibleGlobalRows = useMemo(
+    () => rankedGlobalRows.slice(0, visibleGlobalCount),
+    [rankedGlobalRows, visibleGlobalCount],
+  );
 
   const firstNoVolumeIndex = useMemo(
-    () => rankedGlobalRows.findIndex((r) => !r.hasVolume),
-    [rankedGlobalRows],
+    () => visibleGlobalRows.findIndex((r) => !r.hasVolume),
+    [visibleGlobalRows],
   );
 
   const globalBreakdown = useMemo(
@@ -288,6 +298,8 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
   useEffect(() => {
     setSelectedIndex(0);
     setExpandedKey(null);
+    setVisibleGlobalCount(GLOBAL_PAGE_SIZE);
+    setVisibleFinCount(FIN_PAGE_SIZE);
   }, [query, scope, categoryFilter, providerFilter]);
 
   const activateListing = useCallback(
@@ -340,14 +352,14 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
       } else if (isGlobalView && e.key === 'ArrowDown') {
         e.preventDefault();
         setSelectedIndex((prev) =>
-          Math.min(Math.max(0, rankedGlobalRows.length - 1), prev + 1),
+          Math.min(Math.max(0, visibleGlobalRows.length - 1), prev + 1),
         );
       } else if (isGlobalView && e.key === 'ArrowUp') {
         e.preventDefault();
         setSelectedIndex((prev) => Math.max(0, prev - 1));
-      } else if (isGlobalView && e.key === 'Enter' && rankedGlobalRows[selectedIndex]) {
+      } else if (isGlobalView && e.key === 'Enter' && visibleGlobalRows[selectedIndex]) {
         e.preventDefault();
-        const chosen = rankedGlobalRows[selectedIndex]!;
+        const chosen = visibleGlobalRows[selectedIndex]!;
         const preferred =
           providerFilter === 'binance'
             ? chosen.sources.find((s) => s.sourceId === 'binance') ?? chosen.primary
@@ -357,12 +369,12 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [isOpen, isGlobalView, rankedGlobalRows, selectedIndex, providerFilter, activateListing, onClose]);
+  }, [isOpen, isGlobalView, visibleGlobalRows, selectedIndex, providerFilter, activateListing, onClose]);
 
   if (!isOpen) return null;
 
   const panelBooting = usePanelBoot(380);
-  const totalSourcesCount = snapshot?.sources.length ?? 21;
+  const totalSourcesCount = snapshot?.sources.length ?? 22;
   const okSources = snapshot?.okSourceCount ?? 0;
   const timeoutSources = snapshot?.timeoutSourceCount ?? 0;
   const errorSources = snapshot?.errorSourceCount ?? 0;
@@ -384,7 +396,7 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
       }}
     >
       <div className="pm-feature-screen-panel pm-asset-search-panel animate-modal-in w-full max-w-4xl bg-[#121215] border border-white/[0.1] rounded-xl shadow-2xl overflow-hidden flex flex-col h-[92%]">
-        <PanelLoadVeil show={panelBooting} label="Memuat pencarian global 21 API" />
+        <PanelLoadVeil show={panelBooting} label="Memuat pencarian global 22 API" />
 
         {/* Search Input Header */}
         <div className="px-3.5 sm:px-4 py-3 border-b border-white/[0.08] flex items-center gap-2.5 shrink-0">
@@ -396,7 +408,7 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               providerFilter === 'global'
-                ? 'Cari global 21 API: BTC, ETH, SOL, XAUUSD, EUR/USD, AAPL, CPI…'
+                ? 'Cari global 22 API: BTC, ETH, SOL, XAUUSD, EUR/USD, AAPL, CPI…'
                 : `Cari aset di ${providerFilter === 'binance' ? 'Binance' : FIN_SOURCE_BY_ID[providerFilter]?.label ?? providerFilter}…`
             }
             className="w-full bg-transparent text-base text-[#F2F0EB] placeholder:text-stone-500 focus:outline-none"
@@ -415,7 +427,7 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
               type="button"
               onClick={() => void refreshGlobalIndex(true)}
               disabled={globalRefreshing}
-              title="Muat ulang katalog dan volume dari seluruh 21 API"
+              title="Muat ulang katalog dan volume dari seluruh 22 API"
               aria-label="Muat ulang semua API"
               className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg bg-[#0B0B0D] border border-white/[0.08] text-stone-300 hover:text-[#F5C970] hover:bg-white/[0.06] transition-colors shrink-0"
             >
@@ -432,7 +444,7 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
           </button>
         </div>
 
-        {/* Provider Selector Bar — Default Global (Semua 21 API), diikuti filter per API */}
+        {/* Provider Selector Bar — Default Global (Semua 22 API), diikuti filter per API */}
         <div className="px-3 sm:px-4 py-2 border-b border-white/[0.06] bg-[#0B0B0D]/90 flex items-center gap-1.5 overflow-x-auto pm-no-scrollbar shrink-0">
           <button
             type="button"
@@ -444,7 +456,7 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
             }`}
           >
             <Layers className="w-3.5 h-3.5 shrink-0" />
-            <span>Semua API (21)</span>
+            <span>Semua API ({CHARTABLE_FIN_SOURCES.length + 1})</span>
           </button>
           <button
             type="button"
@@ -644,7 +656,7 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
                   </div>
                 </div>
               ) : (
-                rankedGlobalRows.map((item, idx) => {
+                visibleGlobalRows.map((item, idx) => {
                   const preferred =
                     providerFilter === 'binance'
                       ? item.sources.find((s) => s.sourceId === 'binance') ?? item.primary
@@ -707,37 +719,41 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
                             <button
                               type="button"
                               onClick={() => activateListing(preferred)}
-                              className="min-w-0 flex-1 text-left"
+                              className="min-w-0 flex-1 flex items-center gap-2 text-left"
                             >
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span
-                                  className="w-2 h-2 rounded-full shrink-0"
-                                  style={{ backgroundColor: preferred.badge }}
-                                  aria-hidden="true"
-                                />
-                                <span className="text-sm font-semibold text-[#F2F0EB] truncate">
-                                  {item.displaySymbol}
-                                </span>
-                                <span
-                                  className={`text-[10px] font-mono shrink-0 ${
-                                    item.kind === 'futures'
-                                      ? 'text-[#EAB354]'
-                                      : item.kind === 'dex'
-                                        ? 'text-cyan-400'
-                                        : 'text-stone-400'
-                                  }`}
-                                >
-                                  {KIND_LABEL[item.kind]}
-                                </span>
-                              </div>
-                              <div className="mt-0.5 text-[11px] text-stone-400 truncate">
-                                {preferred.sourceLabel}
-                                {preferred.isDexVolume ? ' · Pool DEX' : ''}
-                                {!item.hasVolume ? (preferred.volumeType === 'tick_count' ? ' · Tick' : ' · Tanpa vol') : ''}
-                                <span className="sm:hidden">
-                                  {' · '}
-                                  {item.hasVolume ? formatCompactVolume(item.bestVolumeUsd) : '–'}
-                                </span>
+                              <AssetLogo
+                                logoUrl={item.logoUrl}
+                                symbol={item.baseAsset || item.displaySymbol}
+                                accentColor={preferred.badge}
+                                sizeClassName="w-7 h-7"
+                                textClassName="text-[11px]"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="text-sm font-semibold text-[#F2F0EB] truncate">
+                                    {item.displaySymbol}
+                                  </span>
+                                  <span
+                                    className={`text-[10px] font-mono shrink-0 ${
+                                      item.kind === 'futures'
+                                        ? 'text-[#EAB354]'
+                                        : item.kind === 'dex'
+                                          ? 'text-cyan-400'
+                                          : 'text-stone-400'
+                                    }`}
+                                  >
+                                    {KIND_LABEL[item.kind]}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 text-[11px] text-stone-400 truncate">
+                                  {preferred.sourceLabel}
+                                  {preferred.isDexVolume ? ' · Pool DEX' : ''}
+                                  {!item.hasVolume ? (preferred.volumeType === 'tick_count' ? ' · Tick' : ' · Tanpa vol') : ''}
+                                  <span className="sm:hidden">
+                                    {' · '}
+                                    {item.hasVolume ? formatCompactVolume(item.bestVolumeUsd) : '–'}
+                                  </span>
+                                </div>
                               </div>
                             </button>
                             {hasAlternates && (
@@ -796,11 +812,21 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
                                 onClick={() => activateListing(src)}
                                 className="min-h-[32px] px-2.5 rounded-lg bg-[#121215] border border-white/[0.08] hover:border-[#EAB354]/45 text-[11px] flex items-center gap-2 transition-colors"
                               >
-                                <span
-                                  className="w-1.5 h-1.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: src.badge }}
-                                  aria-hidden="true"
-                                />
+                                {src.logoUrl ? (
+                                  <AssetLogo
+                                    logoUrl={src.logoUrl}
+                                    symbol={item.baseAsset || src.nativeSymbol}
+                                    accentColor={src.badge}
+                                    sizeClassName="w-4 h-4"
+                                    textClassName="text-[8px]"
+                                  />
+                                ) : (
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: src.badge }}
+                                    aria-hidden="true"
+                                  />
+                                )}
                                 <span className="font-semibold text-[#F2F0EB]">{src.sourceLabel}</span>
                                 <span className="font-mono text-stone-500">{src.nativeSymbol}</span>
                                 <span className="font-mono tabular-nums text-[#F5C970]">
@@ -815,6 +841,20 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
                   );
                 })
               )}
+              {rankedGlobalRows.length > visibleGlobalCount && (
+                <div className="p-3 bg-[#0B0B0D]/70 flex flex-col sm:flex-row items-center justify-between gap-2">
+                  <span className="text-[11px] text-stone-400 font-mono tabular-nums">
+                    Menampilkan {visibleGlobalRows.length.toLocaleString('id-ID')} dari {rankedGlobalRows.length.toLocaleString('id-ID')} aset
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleGlobalCount((c) => c + GLOBAL_PAGE_SIZE)}
+                    className="min-h-[34px] px-3.5 rounded-lg bg-[#D99B38]/18 border border-[#EAB354]/45 text-xs font-semibold text-[#F5C970] hover:bg-[#D99B38]/28 transition-colors"
+                  >
+                    Tampilkan lebih banyak (+{Math.min(GLOBAL_PAGE_SIZE, rankedGlobalRows.length - visibleGlobalCount).toLocaleString('id-ID')})
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         ) : (() => {
@@ -824,6 +864,7 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
           const filteredFin = finItems.filter(
             (item) => !qLower || item.searchLower.includes(qLower),
           );
+          const visibleFinItems = filteredFin.slice(0, visibleFinCount);
 
           return (
             <div className="flex-1 min-h-0 flex flex-col">
@@ -833,6 +874,8 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
                     <span className="font-semibold text-[#F2F0EB]">{activeMeta.label}</span>
                     <span className="text-stone-600">·</span>
                     <span className="text-[#EAB354] font-medium">{activeMeta.accessLabel}</span>
+                    <span className="text-stone-600">·</span>
+                    <span className="font-mono text-stone-300 tabular-nums">{filteredFin.length.toLocaleString('id-ID')} aset</span>
                     <span className="text-stone-600">·</span>
                     <span className="font-mono text-stone-400">{VOLUME_LABEL[activeMeta.volumeType]}</span>
                     <span className="text-stone-600">·</span>
@@ -901,7 +944,7 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
                     )}
                   </div>
                 ) : (
-                  filteredFin.map((inst) => (
+                  visibleFinItems.map((inst) => (
                     <button
                       key={`${inst.sourceId}:${inst.native}`}
                       type="button"
@@ -913,22 +956,26 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
                         currentSymbol === inst.symbol ? 'bg-[#D99B38]/[0.1]' : 'hover:bg-white/[0.04]'
                       }`}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: activeMeta.badge }}
-                            aria-hidden="true"
-                          />
-                          <span className="text-sm font-semibold text-[#F2F0EB] truncate">
-                            {inst.symbol}
-                          </span>
-                          <span className="text-[11px] font-mono text-stone-500 truncate">
-                            {inst.native}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 text-[11px] text-stone-400 truncate">
-                          {inst.name} · {activeMeta.accessLabel}
+                      <div className="min-w-0 flex-1 flex items-center gap-2.5">
+                        <AssetLogo
+                          logoUrl={inst.logoUrl}
+                          symbol={inst.symbol}
+                          accentColor={activeMeta.badge}
+                          sizeClassName="w-7 h-7"
+                          textClassName="text-[11px]"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-sm font-semibold text-[#F2F0EB] truncate">
+                              {inst.symbol}
+                            </span>
+                            <span className="text-[11px] font-mono text-stone-500 truncate">
+                              {inst.native}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-stone-400 truncate">
+                            {inst.name} · {activeMeta.accessLabel}
+                          </div>
                         </div>
                       </div>
                       <div className="text-right shrink-0 font-mono text-[11px] text-stone-400 tabular-nums">
@@ -939,6 +986,20 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
                       </div>
                     </button>
                   ))
+                )}
+                {filteredFin.length > visibleFinCount && (
+                  <div className="p-3 bg-[#0B0B0D]/70 flex flex-col sm:flex-row items-center justify-between gap-2">
+                    <span className="text-[11px] text-stone-400 font-mono tabular-nums">
+                      Menampilkan {visibleFinItems.length.toLocaleString('id-ID')} dari {filteredFin.length.toLocaleString('id-ID')} aset
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setVisibleFinCount((c) => c + FIN_PAGE_SIZE)}
+                      className="min-h-[34px] px-3.5 rounded-lg bg-[#D99B38]/18 border border-[#EAB354]/45 text-xs font-semibold text-[#F5C970] hover:bg-[#D99B38]/28 transition-colors"
+                    >
+                      Tampilkan lebih banyak (+{Math.min(FIN_PAGE_SIZE, filteredFin.length - visibleFinCount).toLocaleString('id-ID')})
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

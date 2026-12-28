@@ -92,6 +92,8 @@ export interface GlobalSourceListing {
   isDexVolume: boolean;
   binanceAsset?: SymbolAsset;
   finInstrument?: FinInstrument;
+  /** URL logo aset asli yang disediakan oleh API (bila ada). */
+  logoUrl?: string;
 }
 
 export interface GlobalAssetEntry {
@@ -118,6 +120,8 @@ export interface GlobalAssetEntry {
   searchQuoteUpper: string;
   searchPairUpper: string;
   searchNameLower: string;
+  /** URL logo aset asli yang disediakan oleh API (bila tersedia). */
+  logoUrl?: string;
 }
 
 export interface GlobalCategoryStat {
@@ -372,6 +376,7 @@ export interface RawListingDraft {
   timeframes: Timeframe[];
   binanceAsset?: SymbolAsset;
   finInstrument?: FinInstrument;
+  logoUrl?: string;
 }
 
 /**
@@ -392,6 +397,14 @@ export function mergeAndDeduplicateListings(
     }
   }
 
+  // Langkah 1b: Kumpulkan peta logo resmi hanya dari API yang benar-benar menyediakannya.
+  const logoByBase = new Map<string, string>();
+  for (const d of drafts) {
+    if (!d.logoUrl || !/^https?:\/\//i.test(d.logoUrl)) continue;
+    const b = normalizeAssetCode(d.baseAsset, BASE_ALIASES);
+    if (!logoByBase.has(b)) logoByBase.set(b, d.logoUrl);
+  }
+
   // Langkah 2: Kelompokkan menurut canonicalKey.
   const groups = new Map<
     string,
@@ -404,6 +417,7 @@ export function mergeAndDeduplicateListings(
       kind: GlobalAssetKind;
       sources: GlobalSourceListing[];
       tfSet: Set<Timeframe>;
+      logoUrl?: string;
     }
   >();
 
@@ -446,6 +460,7 @@ export function mergeAndDeduplicateListings(
       isDexVolume: Boolean(d.isDexVolume),
       binanceAsset: d.binanceAsset,
       finInstrument: d.finInstrument,
+      logoUrl: d.logoUrl ?? d.finInstrument?.logoUrl,
     };
 
     let group = groups.get(can.canonicalKey);
@@ -459,6 +474,7 @@ export function mergeAndDeduplicateListings(
         kind: can.kind,
         sources: [listing],
         tfSet: new Set(d.timeframes),
+        logoUrl: listing.logoUrl,
       };
       groups.set(can.canonicalKey, group);
     } else {
@@ -474,6 +490,7 @@ export function mergeAndDeduplicateListings(
         group.sources.push(listing);
       }
       for (const tf of d.timeframes) group.tfSet.add(tf);
+      if (!group.logoUrl && listing.logoUrl) group.logoUrl = listing.logoUrl;
       if (d.name.length > 0 && d.name.length < group.name.length && group.name.includes('(')) {
         group.name = d.name;
       }
@@ -519,6 +536,11 @@ export function mergeAndDeduplicateListings(
       searchQuoteUpper: g.quote.toUpperCase(),
       searchPairUpper: g.displaySymbol.toUpperCase(),
       searchNameLower: `${g.displaySymbol} ${g.base} ${g.quote} ${g.name} ${g.sources.map((s) => `${s.sourceLabel} ${s.nativeSymbol}`).join(' ')}`.toLowerCase(),
+      logoUrl:
+        g.logoUrl ??
+        (g.kind === 'spot' || g.kind === 'futures' || g.kind === 'dex'
+          ? logoByBase.get(g.base.toUpperCase())
+          : undefined),
     });
   }
 
@@ -712,7 +734,7 @@ function makeFinInst(
   native: string,
   name: string,
   quote: string,
-  extra?: { seriesKind?: 'ohlc' | 'close'; network?: string; poolAddress?: string },
+  extra?: { seriesKind?: 'ohlc' | 'close'; network?: string; poolAddress?: string; logoUrl?: string },
 ): FinInstrument {
   const meta = FIN_SOURCE_BY_ID[sourceId];
   const baseTfs = [...meta.nativeTimeframes];
@@ -732,6 +754,7 @@ function makeFinInst(
     searchLower: `${symbol} ${native} ${name} ${meta.label}`.toLowerCase(),
     network: extra?.network,
     poolAddress: extra?.poolAddress,
+    logoUrl: extra?.logoUrl,
   };
   return registerDynamicFinInstrument(inst);
 }
@@ -759,6 +782,7 @@ function makeCuratedDrafts(sourceId: FinSourceId): RawListingDraft[] {
       volumeType: meta.volumeType,
       timeframes: inst.tfs,
       finInstrument: inst,
+      logoUrl: inst.logoUrl,
     };
   });
 }
@@ -883,7 +907,7 @@ async function fetchFinSourceDrafts(
     switch (sourceId) {
       case 'okx': {
         const raw = (await finGet('okx', '/market/tickers?instType=SPOT', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as RawObj;
-        const rows = ((raw.data as RawObj[]) ?? []).slice(0, 500);
+        const rows = (raw.data as RawObj[]) ?? [];
         drafts = rows.map((r) => {
           const id = String(r.instId ?? '');
           const [base = id, quote = 'USDT'] = id.split('-');
@@ -913,7 +937,7 @@ async function fetchFinSourceDrafts(
       }
       case 'bybit': {
         const raw = (await finGet('bybit', '/market/tickers?category=spot', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as RawObj;
-        const rows = (((raw.result as RawObj)?.list as RawObj[]) ?? []).slice(0, 500);
+        const rows = ((raw.result as RawObj)?.list as RawObj[]) ?? [];
         drafts = rows.map((r) => {
           const sym = String(r.symbol ?? '');
           const { base, quote } = splitKnownPair(sym);
@@ -942,7 +966,7 @@ async function fetchFinSourceDrafts(
       }
       case 'gate': {
         const raw = (await finGet('gate', '/spot/tickers', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as RawObj[];
-        const rows = (Array.isArray(raw) ? raw : []).slice(0, 500);
+        const rows = Array.isArray(raw) ? raw : [];
         drafts = rows.map((r) => {
           const id = String(r.currency_pair ?? '');
           const [base = id, quote = 'USDT'] = id.split('_');
@@ -971,7 +995,7 @@ async function fetchFinSourceDrafts(
       }
       case 'kucoin': {
         const raw = (await finGet('kucoin', '/api/v1/market/allTickers', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as RawObj;
-        const rows = (((raw.data as RawObj)?.ticker as RawObj[]) ?? []).slice(0, 500);
+        const rows = ((raw.data as RawObj)?.ticker as RawObj[]) ?? [];
         drafts = rows.map((r) => {
           const sym = String(r.symbol ?? '');
           const [base = sym, quote = 'USDT'] = sym.split('-');
@@ -1000,7 +1024,7 @@ async function fetchFinSourceDrafts(
       }
       case 'bitget': {
         const raw = (await finGet('bitget', '/api/v2/spot/market/tickers', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as RawObj;
-        const rows = ((raw.data as RawObj[]) ?? []).slice(0, 500);
+        const rows = (raw.data as RawObj[]) ?? [];
         drafts = rows.map((r) => {
           const sym = String(r.symbol ?? '');
           const { base, quote } = splitKnownPair(sym);
@@ -1031,7 +1055,7 @@ async function fetchFinSourceDrafts(
       }
       case 'mexc': {
         const raw = (await finGet('mexc', '/ticker/24hr', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as RawObj[];
-        const rows = (Array.isArray(raw) ? raw : []).slice(0, 500);
+        const rows = Array.isArray(raw) ? raw : [];
         drafts = rows.map((r) => {
           const sym = String(r.symbol ?? '');
           const { base, quote } = splitKnownPair(sym);
@@ -1060,7 +1084,7 @@ async function fetchFinSourceDrafts(
       }
       case 'poloniex': {
         const raw = (await finGet('poloniex', '/markets/ticker24h', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as RawObj[];
-        const rows = (Array.isArray(raw) ? raw : []).slice(0, 400);
+        const rows = Array.isArray(raw) ? raw : [];
         drafts = rows.map((r) => {
           const sym = String(r.symbol ?? '');
           const [base = sym, quote = 'USDT'] = sym.split('_');
@@ -1089,7 +1113,7 @@ async function fetchFinSourceDrafts(
       }
       case 'cryptocom': {
         const raw = (await finGet('cryptocom', '/public/get-tickers', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as RawObj;
-        const rows = (((raw.result as RawObj)?.data as RawObj[]) ?? []).slice(0, 400);
+        const rows = ((raw.result as RawObj)?.data as RawObj[]) ?? [];
         drafts = rows.map((r) => {
           const id = String(r.i ?? '');
           const [base = id, quote = 'USD'] = id.split('_');
@@ -1119,7 +1143,7 @@ async function fetchFinSourceDrafts(
       }
       case 'bitfinex': {
         const raw = (await finGet('bitfinex', '/tickers?symbols=ALL', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as unknown[][];
-        const rows = (Array.isArray(raw) ? raw : []).filter((row) => Array.isArray(row) && String(row[0] ?? '').startsWith('t')).slice(0, 350);
+        const rows = (Array.isArray(raw) ? raw : []).filter((row) => Array.isArray(row) && String(row[0] ?? '').startsWith('t'));
         drafts = rows.map((row) => {
           const native = String(row[0]);
           const body = native.slice(1);
@@ -1152,7 +1176,7 @@ async function fetchFinSourceDrafts(
       case 'kraken': {
         const raw = (await finGet('kraken', '/AssetPairs', { ttlMs: SNAPSHOT_TTL_MS * 5, timeoutMs })) as RawObj;
         const result = (raw.result as Record<string, RawObj>) ?? {};
-        drafts = Object.entries(result).slice(0, 300).map(([pairKey, r]) => {
+        drafts = Object.entries(result).map(([pairKey, r]) => {
           const wsname = String(r.wsname ?? pairKey);
           const [base = wsname, quote = 'USD'] = wsname.includes('/') ? wsname.split('/') : [wsname, 'USD'];
           const inst = makeFinInst('kraken', wsname, pairKey, `${wsname} (Kraken Spot)`, quote);
@@ -1177,7 +1201,7 @@ async function fetchFinSourceDrafts(
       }
       case 'coinbase': {
         const raw = (await finGet('coinbase', '/products', { ttlMs: SNAPSHOT_TTL_MS * 5, timeoutMs })) as RawObj[];
-        const rows = (Array.isArray(raw) ? raw : []).filter((r) => r.status === 'online').slice(0, 300);
+        const rows = (Array.isArray(raw) ? raw : []).filter((r) => r.status === 'online');
         drafts = rows.map((r) => {
           const id = String(r.id ?? '');
           const base = String(r.base_currency ?? id.split('-')[0] ?? id);
@@ -1203,44 +1227,70 @@ async function fetchFinSourceDrafts(
         break;
       }
       case 'geckoterminal': {
-        const raw = (await finGet('geckoterminal', '/networks/eth/trending_pools?page=1', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as RawObj;
-        const rows = ((raw.data as RawObj[]) ?? []).slice(0, 60);
-        drafts = rows.map((r): RawListingDraft => {
-          const attrs = (r.attributes as RawObj) ?? {};
-          const addr = String(attrs.address ?? '');
-          const name = String(attrs.name ?? addr.slice(0, 10));
-          const [base = name, quote = 'USD'] = name.includes('/') ? name.split('/').map((s) => s.trim()) : [name, 'USD'];
-          const volUsd = toFiniteNumber((attrs.volume_usd as RawObj)?.h24);
-          const price = toFiniteNumber(attrs.base_token_price_usd);
-          const chg = toFiniteNumber((attrs.price_change_percentage as RawObj)?.h24);
-          const inst = makeFinInst('geckoterminal', name, `eth/${addr}`, `${name} (ETH Trending Pool)`, quote, {
-            network: 'eth',
-            poolAddress: addr,
-          });
-          return {
-            sourceId: 'geckoterminal',
-            sourceLabel: meta.label,
-            badge: meta.badge,
-            nativeSymbol: `eth/${addr}`,
-            baseAsset: base,
-            quoteAsset: quote,
-            name: inst.name,
-            market: 'spot',
-            lastPrice: price,
-            priceChangePercent: chg,
-            rawQuoteVolume: volUsd,
-            directVolumeUsd: volUsd > 0 ? volUsd : undefined,
-            volumeType: volUsd > 0 ? 'quote_trade' : 'none',
-            isDexVolume: true,
-            timeframes: inst.tfs,
-            finInstrument: inst,
-          };
-        }).filter((d) => Boolean(d.finInstrument?.poolAddress));
+        const networks = ['eth', 'solana', 'base', 'bsc', 'arbitrum'];
+        const results = await Promise.allSettled(
+          networks.map((net) =>
+            finGet('geckoterminal', `/networks/${net}/trending_pools?include=base_token,quote_token&page=1`, {
+              ttlMs: SNAPSHOT_TTL_MS,
+              timeoutMs,
+            }).then((raw) => ({ net, raw: raw as RawObj })),
+          ),
+        );
+        const collected: RawListingDraft[] = [];
+        for (const res of results) {
+          if (res.status !== 'fulfilled') continue;
+          const { net, raw } = res.value;
+          const tokenImages = new Map<string, string>();
+          for (const inc of ((raw.included as RawObj[]) ?? [])) {
+            const id = String(inc.id ?? '');
+            const img = (inc.attributes as RawObj)?.image_url;
+            if (id && typeof img === 'string' && /^https?:\/\//i.test(img)) {
+              tokenImages.set(id, img);
+            }
+          }
+          for (const r of ((raw.data as RawObj[]) ?? [])) {
+            const attrs = (r.attributes as RawObj) ?? {};
+            const addr = String(attrs.address ?? '');
+            if (!addr) continue;
+            const name = String(attrs.name ?? addr.slice(0, 10));
+            const [base = name, quote = 'USD'] = name.includes('/') ? name.split('/').map((s) => s.trim()) : [name, 'USD'];
+            const volUsd = toFiniteNumber((attrs.volume_usd as RawObj)?.h24);
+            const price = toFiniteNumber(attrs.base_token_price_usd);
+            const chg = toFiniteNumber((attrs.price_change_percentage as RawObj)?.h24);
+            const baseRel = (((r.relationships as RawObj)?.base_token as RawObj)?.data as RawObj)?.id;
+            const logoUrl = typeof baseRel === 'string' ? tokenImages.get(baseRel) : undefined;
+            const inst = makeFinInst('geckoterminal', name, `${net}/${addr}`, `${name} (${net.toUpperCase()} Pool)`, quote, {
+              network: net,
+              poolAddress: addr,
+              logoUrl,
+            });
+            collected.push({
+              sourceId: 'geckoterminal',
+              sourceLabel: meta.label,
+              badge: meta.badge,
+              nativeSymbol: `${net}/${addr}`,
+              baseAsset: base,
+              quoteAsset: quote,
+              name: inst.name,
+              market: 'spot',
+              lastPrice: price,
+              priceChangePercent: chg,
+              rawQuoteVolume: volUsd,
+              directVolumeUsd: volUsd > 0 ? volUsd : undefined,
+              volumeType: volUsd > 0 ? 'quote_trade' : 'none',
+              isDexVolume: true,
+              timeframes: inst.tfs,
+              finInstrument: inst,
+              logoUrl,
+            });
+          }
+        }
+        drafts = collected;
         break;
       }
       case 'coinpaprika': {
-        const raw = (await finGet('coinpaprika', '/tickers?limit=200', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as RawObj[];
-        const rows = (Array.isArray(raw) ? raw : []).slice(0, 200);
+        const raw = (await finGet('coinpaprika', '/tickers', { ttlMs: SNAPSHOT_TTL_MS, timeoutMs })) as RawObj[];
+        const rows = Array.isArray(raw) ? raw : [];
         drafts = rows.map((r) => {
           const id = String(r.id ?? '');
           const sym = String(r.symbol ?? id).toUpperCase();
@@ -1249,7 +1299,11 @@ async function fetchFinSourceDrafts(
           const price = toFiniteNumber(usd.price);
           const vol24 = toFiniteNumber(usd.volume_24h);
           const chg = toFiniteNumber(usd.percent_change_24h);
-          const inst = makeFinInst('coinpaprika', `${sym}/USD`, id, `${name} (CoinPaprika Harian)`, 'USD', { seriesKind: 'close' });
+          const logoUrl = id ? `https://static.coinpaprika.com/coin/${id}/logo.png` : undefined;
+          const inst = makeFinInst('coinpaprika', `${sym}/USD`, id, `${name} (CoinPaprika Harian)`, 'USD', {
+            seriesKind: 'close',
+            logoUrl,
+          });
           return {
             sourceId: 'coinpaprika',
             sourceLabel: meta.label,
@@ -1266,6 +1320,47 @@ async function fetchFinSourceDrafts(
             volumeType: vol24 > 0 ? 'quote_trade' : 'none',
             timeframes: inst.tfs,
             finInstrument: inst,
+            logoUrl,
+          };
+        });
+        break;
+      }
+      case 'coingecko': {
+        const raw = (await finGet(
+          'coingecko',
+          '/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1',
+          { ttlMs: SNAPSHOT_TTL_MS * 2, timeoutMs },
+        )) as RawObj[];
+        const rows = Array.isArray(raw) ? raw : [];
+        drafts = rows.map((r) => {
+          const id = String(r.id ?? '');
+          const sym = String(r.symbol ?? id).toUpperCase();
+          const name = String(r.name ?? id);
+          const price = toFiniteNumber(r.current_price);
+          const vol24 = toFiniteNumber(r.total_volume);
+          const chg = toFiniteNumber(r.price_change_percentage_24h);
+          const logoUrl = typeof r.image === 'string' && /^https?:\/\//i.test(r.image) ? r.image : undefined;
+          const inst = makeFinInst('coingecko', `${sym}/USD`, id, `${name} (CoinGecko)`, 'USD', {
+            seriesKind: 'close',
+            logoUrl,
+          });
+          return {
+            sourceId: 'coingecko',
+            sourceLabel: meta.label,
+            badge: meta.badge,
+            nativeSymbol: id,
+            baseAsset: sym,
+            quoteAsset: 'USD',
+            name: inst.name,
+            market: 'spot',
+            lastPrice: price,
+            priceChangePercent: chg,
+            rawQuoteVolume: vol24,
+            directVolumeUsd: vol24 > 0 ? vol24 : undefined,
+            volumeType: vol24 > 0 ? 'quote_trade' : 'none',
+            timeframes: inst.tfs,
+            finInstrument: inst,
+            logoUrl,
           };
         });
         break;
@@ -1275,7 +1370,7 @@ async function fetchFinSourceDrafts(
         const rows = Array.isArray(raw)
           ? raw
           : ((raw as RawObj)?.symbols as unknown[]) ?? [];
-        drafts = rows.slice(0, 200).map((entry): RawListingDraft => {
+        drafts = rows.map((entry): RawListingDraft => {
           const sym = typeof entry === 'string' ? entry : String((entry as RawObj)?.symbol ?? (entry as RawObj)?.name ?? '');
           const desc = typeof entry === 'object' && entry ? String((entry as RawObj)?.description ?? '') : '';
           const inst = makeFinInst('biquote', sym, sym, desc || `${sym} (indikatif biquote)`, 'USD');
@@ -1299,12 +1394,40 @@ async function fetchFinSourceDrafts(
         }).filter((d) => d.nativeSymbol.length > 0);
         break;
       }
+      case 'frankfurter': {
+        const raw = (await finGet('frankfurter', '/v2/currencies', { ttlMs: SNAPSHOT_TTL_MS * 10, timeoutMs })) as RawObj[];
+        const rows = Array.isArray(raw) ? raw : [];
+        drafts = rows
+          .map((r) => {
+            const code = String(r.iso_code ?? '').trim().toUpperCase();
+            const name = String(r.name ?? code);
+            if (!code || code.length < 3 || code === 'USD') return null;
+            const inst = makeFinInst('frankfurter', `USD/${code}`, `USD${code}`, `${name} per USD (Frankfurter)`, code, { seriesKind: 'close' });
+            return {
+              sourceId: 'frankfurter' as const,
+              sourceLabel: meta.label,
+              badge: meta.badge,
+              nativeSymbol: `USD${code}`,
+              baseAsset: 'USD',
+              quoteAsset: code,
+              name: inst.name,
+              market: 'spot' as const,
+              lastPrice: 0,
+              priceChangePercent: 0,
+              rawQuoteVolume: 0,
+              volumeType: 'none' as const,
+              timeframes: inst.tfs,
+              finInstrument: inst,
+            };
+          })
+          .filter((d): d is NonNullable<typeof d> => Boolean(d));
+        break;
+      }
       case 'bankofcanada': {
         const raw = (await finGet('bankofcanada', '/lists/series/json', { ttlMs: SNAPSHOT_TTL_MS * 5, timeoutMs })) as RawObj;
         const seriesObj = (raw.series as Record<string, RawObj>) ?? {};
         drafts = Object.entries(seriesObj)
           .filter(([k]) => k.startsWith('FX'))
-          .slice(0, 60)
           .map(([k, v]) => {
             const label = String(v.label ?? k);
             const inst = makeFinInst('bankofcanada', k, k, `${label} (BoC Valet)`, 'CAD', { seriesKind: 'close' });
@@ -1364,7 +1487,7 @@ async function fetchFinSourceDrafts(
 // =========================================================================
 
 const CHARTABLE_FIN_IDS: ReadonlyArray<FinSourceId> = FIN_SOURCES
-  .filter((s) => s.chartable && s.inPdfReport)
+  .filter((s) => s.chartable)
   .map((s) => s.id);
 
 let cachedSnapshot: GlobalMarketSnapshot | null = null;

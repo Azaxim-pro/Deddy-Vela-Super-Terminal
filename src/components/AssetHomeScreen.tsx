@@ -12,6 +12,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { AssetLogo } from './AssetLogo';
 import {
   ASSET_CATEGORIES,
   type AssetCategoryId,
@@ -54,6 +55,10 @@ interface AssetHomeScreenProps {
   onOpenSearch: (provider?: 'global' | 'binance' | FinSourceId) => void;
   initialView?: AssetView;
 }
+
+const HOME_PAGE_SIZE = 200;
+const ALL_CHARTABLE_FIN_SOURCES = FIN_SOURCES.filter((s) => s.chartable);
+const TOTAL_API_COUNT = ALL_CHARTABLE_FIN_SOURCES.length + 1;
 
 type AssetView = 'all' | 'ranking' | 'providers' | 'favorites';
 type MarketFilter = 'all' | 'spot' | 'futures' | 'multi';
@@ -114,6 +119,7 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
   const [feed, setFeed] = useState<'connecting' | 'live' | 'rest' | 'offline'>('connecting');
   const [lastUpdatedAt, setLastUpdatedAt] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(HOME_PAGE_SIZE);
   const binanceMapRef = useRef<Map<string, SymbolAsset>>(new Map());
 
   const refresh = useCallback(async (force = false) => {
@@ -231,8 +237,18 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
       return true;
     });
     // Ranking gabungan: volume terbaik dulu, aset tanpa volume strictly paling akhir.
-    return rankGlobalAssets(narrowed, '', 400);
+    // limit=0 returns ALL assets; rendered in smooth chunks via visibleCount.
+    return rankGlobalAssets(narrowed, '', 0);
   }, [marketItems, view, favoriteSet, category]);
+
+  useEffect(() => {
+    setVisibleCount(HOME_PAGE_SIZE);
+  }, [view, marketFilter, category]);
+
+  const visibleAssets = useMemo(
+    () => filteredAssets.slice(0, visibleCount),
+    [filteredAssets, visibleCount],
+  );
 
   const handleOpenListing = (listing: GlobalSourceListing) => {
     if (listing.sourceId === 'binance' && listing.binanceAsset) {
@@ -270,17 +286,17 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
           type="button"
           className="pm-asset-search pm-asset-search-gate"
           onClick={() => onOpenSearch('global')}
-          aria-label="Buka pencarian aset global lintas 21 API"
+          aria-label={`Buka pencarian aset global lintas ${TOTAL_API_COUNT} API`}
         >
           <Search size={17} />
-          <span className="pm-asset-search-gate-label">Cari global di 21 API – BTC, XAUUSD, AAPL, EUR/USD, CPI…</span>
+          <span className="pm-asset-search-gate-label">Cari global di {TOTAL_API_COUNT} API – BTC, XAUUSD, AAPL, EUR/USD, CPI…</span>
           <span className="pm-asset-search-gate-hint">Global</span>
         </button>
         <div className="pm-asset-view-tabs" role="tablist" aria-label="Tampilan aset">
           {([
             ['all', 'Semua aset'],
             ['ranking', 'Ranking jenis'],
-            ['providers', 'Direktori API (21)'],
+            ['providers', `Direktori API (${TOTAL_API_COUNT})`],
             ['favorites', `Favorit (${favorites.length})`],
           ] as const).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'active' : ''} onClick={() => setView(id)}>{label}</button>
@@ -293,7 +309,7 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
           <div className="pm-asset-summary-card">
             <span>Aset unik</span>
             <strong>{marketItems.length.toLocaleString('id-ID')}</strong>
-            <small>{snapshot ? `${snapshot.okSourceCount}/${snapshot.sources.length} API ber-volume` : 'Memuat 21 API'}</small>
+            <small>{snapshot ? `${snapshot.okSourceCount}/${snapshot.sources.length} API ber-volume` : `Memuat ${TOTAL_API_COUNT} API`}</small>
           </div>
           <div className="pm-asset-summary-card">
             <span>Volume 24h (gab.)</span>
@@ -331,7 +347,7 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
             <div className="pm-section-title">
               <div>
                 <span>TANPA API KEY</span>
-                <h2>Direktori 21 API Publik</h2>
+                <h2>Direktori {TOTAL_API_COUNT} API Publik</h2>
               </div>
               <Database size={17} />
             </div>
@@ -350,7 +366,7 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
                 </div>
                 <div className="text-[11px] text-stone-500 line-clamp-2">{BINANCE_OVERVIEW_META.caveat}</div>
               </button>
-              {FIN_SOURCES.filter((s) => s.inPdfReport).map((src) => (
+              {ALL_CHARTABLE_FIN_SOURCES.map((src) => (
                 <button
                   key={src.id}
                   type="button"
@@ -378,7 +394,7 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
           <section className="pm-rank-section">
             <div className="pm-section-title">
               <div>
-                <span>RANKING GABUNGAN 21 API</span>
+                <span>RANKING GABUNGAN {TOTAL_API_COUNT} API</span>
                 <h2>Jenis aset teraktif</h2>
               </div>
               <ArrowDownUp size={17} />
@@ -417,7 +433,7 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
 
         <div className="pm-asset-section-heading">
           <div>
-            <span>{view === 'favorites' ? 'WATCHLIST' : 'GABUNGAN 21 API'}</span>
+            <span>{view === 'favorites' ? 'WATCHLIST' : `GABUNGAN ${TOTAL_API_COUNT} API`}</span>
             <h2>
               {view === 'favorites'
                 ? 'Aset favorit'
@@ -435,12 +451,12 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
         </div>
 
         {loading && allGlobalItems.length === 0 ? (
-          <div className="pm-asset-empty"><Loader2 size={22} className="animate-spin text-[#EAB354]" /><span>Menggabungkan katalog 21 API...</span></div>
+          <div className="pm-asset-empty"><Loader2 size={22} className="animate-spin text-[#EAB354]" /><span>Menggabungkan katalog {TOTAL_API_COUNT} API...</span></div>
         ) : filteredAssets.length === 0 ? (
           <div className="pm-asset-empty"><Search size={22} /><strong>{view === 'favorites' ? 'Belum ada aset favorit' : 'Aset tidak ditemukan'}</strong></div>
         ) : (
           <div className="pm-asset-list">
-            {filteredAssets.map((item, index) => {
+            {visibleAssets.map((item, index) => {
               const binanceSrc = item.sources.find((s) => s.sourceId === 'binance');
               const favoriteKey = binanceSrc ? `${binanceSrc.market}:${binanceSrc.nativeSymbol}` : item.canonicalKey;
               const favorite = binanceSrc ? favoriteSet.has(`${binanceSrc.market}:${binanceSrc.nativeSymbol.toUpperCase()}`) : false;
@@ -449,9 +465,13 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
                 <article className="pm-asset-row" key={item.canonicalKey}>
                   <button type="button" className="pm-asset-open" onClick={() => handleOpenListing(item.primary)}>
                     <span className="pm-asset-rank">{String(index + 1).padStart(2, '0')}</span>
-                    <span className="pm-coin-avatar" style={{ borderColor: item.primary.badge }}>
-                      {item.baseAsset.slice(0, 1)}
-                    </span>
+                    <AssetLogo
+                      logoUrl={item.logoUrl}
+                      symbol={item.baseAsset || item.displaySymbol}
+                      accentColor={item.primary.badge}
+                      sizeClassName="w-8 h-8"
+                      textClassName="text-[11px]"
+                    />
                     <span className="pm-asset-identity">
                       <strong>
                         {item.displaySymbol}
@@ -493,9 +513,18 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
                 </article>
               );
             })}
-            {marketItems.length > 400 && (
-              <div className="pm-asset-list-more">
-                Menampilkan 400 aset teratas dari {marketItems.length.toLocaleString('id-ID')} aset unik gabungan 21 API. Buka pencarian global di atas untuk hasil spesifik.
+            {filteredAssets.length > visibleCount && (
+              <div className="pm-asset-list-more flex flex-col sm:flex-row items-center justify-between gap-2">
+                <span>
+                  Menampilkan {visibleAssets.length.toLocaleString('id-ID')} dari {filteredAssets.length.toLocaleString('id-ID')} aset unik gabungan {TOTAL_API_COUNT} API.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((c) => c + HOME_PAGE_SIZE)}
+                  className="min-h-[34px] px-3.5 rounded-lg bg-[#D99B38]/18 border border-[#EAB354]/45 text-xs font-semibold text-[#F5C970] hover:bg-[#D99B38]/28 transition-colors shrink-0"
+                >
+                  Tampilkan lebih banyak (+{Math.min(HOME_PAGE_SIZE, filteredAssets.length - visibleCount).toLocaleString('id-ID')})
+                </button>
               </div>
             )}
           </div>

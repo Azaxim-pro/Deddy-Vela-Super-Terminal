@@ -521,7 +521,7 @@ export const IndicatorLibraryModal: React.FC<IndicatorLibraryModalProps> = ({
                     const qRes = validateSearchQuery(nextVal);
                     setSearchErr(qRes.ok ? null : qRes.error);
                   }}
-                  placeholder="Cari indikator (VWAP, SMC, Volume Profile, Stochastic, Squeeze, BB...)"
+                  placeholder="Cari indikator (VWAP, Support and Resistance, Volume Profile, Stochastic, Squeeze, BB...)"
                   className="w-full bg-transparent text-base text-[#F2F0EB] placeholder:text-stone-500 focus:outline-none"
                 />
               </div>
@@ -1315,12 +1315,12 @@ const IndicatorParamsEditor: React.FC<IndicatorParamsEditorProps> = ({
             <div className="text-xs font-semibold tracking-wider text-stone-400">
               TRM ARRAY – LIQUID GLASS PRICE OVERLAY (INDEPENDEN)
             </div>
-            {renderToggle('trmEnabled', 'Enable TRM Array', 'Tampilkan area momentum Liquid Glass pada chart harga dengan engine TRM Array miliknya sendiri – terpisah penuh dari TRM Candles.', true)}
-            {renderNumberField('trmLength', 'TRM Array Length', 2, 350, 1)}
+            {renderToggle('trmEnabled', 'Enable TRM Array', 'Tampilkan area momentum Liquid Glass HD (500 candle) pada chart harga dengan engine TRM Array independen.', true)}
+            {renderNumberField('trmLength', 'TRM Array Length', 2, 500, 1)}
             {renderNumberField('trmBbMult', 'BB Multiplier Array', 0.1, 20, 0.1)}
             {renderNumberField('trmKcMult', 'KC Multiplier Array', 0.1, 20, 0.1)}
             {renderNumberField('trmHeightAtr', 'Array Height (ATR)', 0.05, 1.5, 0.05)}
-            {renderNumberField('trmOpacity', 'Array Fill Opacity', 0, 0.9, 0.01)}
+            {renderNumberField('trmOpacity', 'Array Fill Opacity', 0, 1, 0.01)}
             {renderNumberField('trmSmoothing', 'Momentum Smoothing', 1, 20, 1)}
             {renderNumberField('trmSensitivity', 'Momentum Sensitivity', 0.5, 12, 0.5)}
             {renderNumberField('trmMinimumStrength', 'Minimum Wave Strength', 0, 0.75, 0.05)}
@@ -1328,12 +1328,12 @@ const IndicatorParamsEditor: React.FC<IndicatorParamsEditorProps> = ({
 
           <div className="pt-4 border-t border-white/[0.06] space-y-1.5">
             <div className="text-xs font-semibold tracking-wider text-stone-400 mb-1">
-              EFEK KACA &amp; HIGHLIGHT
+              EFEK KACA, KILAP &amp; HIGHLIGHT HD
             </div>
-            {renderToggle('trmShowHighlights', 'Show Glass Highlights', 'Tampilkan pantulan highlight pada permukaan array.', true)}
-            {renderColorOnlyRow('trmHighlightColor', 'Highlight Color', '#E9FCFF')}
-            {renderNumberField('trmHighlightOpacity', 'Highlight Opacity', 0, 0.9, 0.05)}
-            {renderToggle('trmShowGlow', 'Show Outer Glow', 'Tampilkan halo lembut pada kontur array.', true)}
+            {renderToggle('trmShowHighlights', 'Show Glass Highlights', 'Tampilkan pantulan kilap specular HD pada permukaan array.', true)}
+            {renderColorOnlyRow('trmHighlightColor', 'Highlight Color', '#FFFFFF')}
+            {renderNumberField('trmHighlightOpacity', 'Highlight Opacity', 0, 1, 0.05)}
+            {renderToggle('trmShowGlow', 'Show Outer Glow', 'Tampilkan halo cahaya terang pada kontur array.', true)}
           </div>
         </div>
       )}
@@ -1342,13 +1342,13 @@ const IndicatorParamsEditor: React.FC<IndicatorParamsEditorProps> = ({
         <div className="space-y-4">
           <div className="space-y-1.5">
             <div className="text-xs font-semibold tracking-wider text-stone-400 mb-1">
-              WARNA TONE TRM ARRAY (PALET TERPISAH)
+              WARNA TONE TRM ARRAY (HD &amp; TERANG)
             </div>
-            {renderColorOnlyRow('trmBullStrongColor', 'Bull Strong', '#00E6B2')}
-            {renderColorOnlyRow('trmBullWeakColor', 'Bull Weak', '#8AF7E1')}
-            {renderColorOnlyRow('trmBearStrongColor', 'Bear Strong', '#FF527A')}
-            {renderColorOnlyRow('trmBearRecoveryColor', 'Bear Recovery', '#FFB86B')}
-            {renderColorOnlyRow('trmNeutralColor', 'Neutral', '#A9BCE0')}
+            {renderColorOnlyRow('trmBullStrongColor', 'Bull Strong', '#00FFD1')}
+            {renderColorOnlyRow('trmBullWeakColor', 'Bull Weak', '#9EFFF0')}
+            {renderColorOnlyRow('trmBearStrongColor', 'Bear Strong', '#FF2E6E')}
+            {renderColorOnlyRow('trmBearRecoveryColor', 'Bear Recovery', '#FFC857')}
+            {renderColorOnlyRow('trmNeutralColor', 'Neutral', '#C2D8FF')}
           </div>
         </div>
       )}

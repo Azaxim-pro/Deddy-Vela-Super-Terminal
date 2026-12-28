@@ -1,137 +1,113 @@
 # Deddy Super Terminal
 
-Terminal pasar profesional (crypto, saham, komoditas, FX) dengan **dua engine chart**,
-**70+ indikator**, **alat menggambar selengkap TradingView-class**, trading simulasi,
-dan akun lokal. Berbasis React + Vite + Express dan **bisa diinstall sebagai Web App
-(PWA) fullscreen** ke perangkat.
+Terminal pasar profesional (crypto, DEX, forex, emas/komoditas, saham, indeks, dan makro) dengan **engine chart tunggal Vela™**, **70+ indikator bawaan Vela + 68 indikator kustom Deddy**, **alat menggambar TradingView-class**, **paper trading multi-penyedia**, **katalog & pencarian global 100% lengkap dari 22 API publik tanpa API key**, dan dukungan **PWA installable fullscreen**.
 
-> Engine chart utama: **Vela™** (`@luxalgo/vela` by LuxAlgo, Apache-2.0) — logika
-> pembuatan chart mengikuti Vela: workspace lengkap dalam satu panggilan, provider
-> data pluggable, gambar & indikator tersimpan otomatis. Atribusi Vela tetap
-> ditampilkan di pojok kiri-bawah chart sesuai ketentuan lisensi (lihat `NOTICE`).
+> Engine chart: **Vela™** (`@luxalgo/vela` oleh LuxAlgo, lisensi Apache-2.0). Atribusi Vela ditampilkan di pojok kiri-bawah chart sesuai ketentuan lisensi (lihat `NOTICE`).
 
-## Engine Chart: Vela™ (default) & Klasik
+## Fitur Utama
 
-Ganti engine kapan saja lewat tombol **VST / KL** di toolbar kanan-atas (preferensi
-tersimpan per perangkat). State pasar (simbol, timeframe) tetap sinkron di kedua engine.
+### 1. Engine Chart Tunggal: Vela™ (`@luxalgo/vela`)
+Seluruh fitur chart klasik telah dipindahkan penuh ke **Vela™** dan engine klasik (`TerminalChart` / `src/chart/`) telah dihapus:
+- **Workspace lengkap**: topbar (simbol, timeframe, style, indikator, undo/redo, alert, data window, object tree, screenshot, fullscreen), status line OHLC, watermark simbol, bottom bar (rentang `1D–ALL`, jam, timezone).
+- **Auto-fit otomatis**: tampilan awal chart otomatis menyesuaikan margin kiri, kanan, atas, dan bawah secara rapi dan tegak pada setiap pergantian aset, timeframe, maupun ukuran layar (`ResizeObserver` + `resetView`).
+- **Alat menggambar lengkap**: trendline, ray, extended/hline/vline, box, ellipse, triangle, polyline, freehand, channel, Fibonacci family, Gann, pitchfork, harmonic patterns, Head & Shoulders, Elliott, price action, anotasi, measure, serta posisi long/short.
+- **Overlay paper trading**: order aktif (Entry/TP/SL/LIQ) tampil langsung sebagai garis harga pada chart Vela (`deddy.orders`).
+- **Persistensi otomatis**: layout, indikator, gambar, style, dan timezone tersimpan lokal di perangkat.
 
-### Fitur Vela yang terintegrasi (semua fitur chart Vela)
+### 2. Indikator (70+ Native Vela + 68 Kustom Deddy)
+Seluruh 68 indikator kustom di `src/vela/classicIndicators.ts` terintegrasi langsung ke Vela:
+- **Support and Resistance (10 Zona)**: menampilkan 10 zona horizontal Support and Resistance yang dibagi rata dari 500 candle terakhir dengan ukuran jarak (*gap*) antar zona yang seragam.
+- **TRM Array (500 Candle HD Liquid Glass)**: overlay visual sepanjang 500 candle history dengan warna terang mengkilat multi-lapisan (body, rim, glow, highlight specular, dan garis kontur puncak) **tanpa sinyal BUY/SELL**.
+- **Indikator lainnya**: Dual Squeeze Momentum, VWAP + Bands, Volume Profile, BB4 SMMA, Stochastic, Horizontal Lines, serta seluruh indikator quant/momentum/volatilitas lainnya.
 
-- **Workspace lengkap** — topbar (simbol, timeframe, style, indikator, undo/redo,
-  alert, data window, object tree, screenshot, fullscreen), status line OHLC,
-  watermark simbol, bottom bar (rentang 1D–ALL, jam, timezone).
-- **70+ indikator bawaan** — MA/EMA/WMA family, Bollinger Bands, RSI, MACD,
-  Stochastic, ATR, ADX, SuperTrend, VWAP, Pivot Points, volume studies, dan lainnya
-  (menu **Indicators** di topbar Vela, lengkap dengan dialog pengaturan + persist).
-- **Alat menggambar selengkap Vela** — trendline/ray/extended/hline/vline, box,
-  ellipse, triangle, polyline, freehand, parallel/disjoint/regression channel,
-  keluarga Fibonacci (retracement, extension, channel, arcs, circles, fan, spiral,
-  time zones, wedge, speed fan), Gann box/fan/square, keluarga pitchfork, pola
-  harmonic (XABCD, Gartley, Bat, Butterfly, Crab, Cypher, Shark) + Head & Shoulders
-  + Elliott, price action (Fair Value Gap, Order Block, Likuiditas), anotasi (teks,
-  catatan, callout, price label, stempel, highlighter, panah), measure & posisi
-  long/short. Semua bisa diedit, dikunci, di-undo, dan otomatis tersimpan.
-- **Semua API data bawaan Vela** — `BinanceProvider` (spot + perpetual `SYMBOL.P`),
-  `CoinbaseProvider` (Exchange, ratusan produk), `HyperliquidProvider` (perp, spot,
-  HIP-3 builder dex) — plus **jembatan `DEDDY` kustom** yang menghubungkan 17 sumber
-  data finansial milik terminal (OKX, Bybit, Kraken, Gate, Bitget, KuCoin, CoinGecko,
-  Frankfurter/ECB, fawazahmed0 FX, dst.) ke chart Vela sebagai `DataProvider`.
-- **Persistence** — layout, indikator, gambar, style, timezone tersimpan di
-  localStorage dan dipulihkan otomatis.
-- **Overlay order** — order paper-trading aktif (Entry/TP/SL/LIQ) digambar sebagai
-  garis harga pada chart Vela (native indicator legend-less `deddy.orders`).
+### 3. 22 API Publik Tanpa API Key (Katalog Lengkap + Logo Aset)
+Semua penyedia yang terhubung di bawah ini aktif dan bebas API key; sumber non-REST/tidak dapat diakses (`dukascopy`, `eurostat`, `ustreasury`, `sec`, `cftc`) telah dikeluarkan:
+- **Bursa Crypto (12)**: Binance (Spot & Futures), Gate.io, OKX, Bybit V5, KuCoin, Kraken, Coinbase Exchange, Bitfinex, Bitget, MEXC, Poloniex, Crypto.com Exchange.
+- **Multi-Aset (2)**: biquote (FX / XAUUSD / CFD), Yahoo Finance (Saham / IDX / FX).
+- **DEX & Agregator Crypto (4)**: GeckoTerminal (DEX Pools multi-network), DexPaprika, CoinPaprika, CoinGecko.
+- **FX Referensi & Makro (4)**: Frankfurter (v2 currencies & rates), Bank of Canada Valet, World Bank Indicators, fawazahmed0 Currency CDN.
 
-Sesuai kebutuhan proyek: fitur **heatmap** dan **UI primitives Vela** *tidak*
-diintegrasikan — UI terminal tetap 100% milik Deddy ST.
+Kemampuan katalog & pencarian:
+- **Cakupan katalog penuh**: batas pemotongan buatan pada daftar katalog dan pencarian telah dihapus (Bybit mendukung pagination kursor), sehingga seluruh aset yang disediakan masing-masing API bisa ditelusuri dan dicari lewat pemuatan bertahap (*"Tampilkan lebih banyak"*).
+- **Pencarian global ter-deduplikasi**: menggabungkan aset lintas 22 API berdasarkan relevansi lalu volume 24h USD tertinggi, dengan pilihan venue alternatif per aset serta filter per penyedia/kategori.
+- **Logo aset asli dari API**: komponen `AssetLogo` menampilkan gambar logo resmi yang disediakan API (seperti CoinGecko, CoinPaprika, GeckoTerminal, dan aset hasil deduplikasi lintas sumber) serta fallback monogram rapi jika URL logo tidak tersedia atau gagal dimuat.
+- **Paper trading multi-penyedia**: simulasi trading dengan margin/leverage, TP/SL otomatis, likuidasi, dan riwayat dapat dijalankan di seluruh penyedia API aktif.
 
-## Fitur Terminal (tetap & ter-update)
-
-- Chart klasik (lightweight-charts) dengan overlay khusus: struktur pasar SMC,
-  VWAP bands, volume profile, zona horizontal, panah order — tetap tersedia lewat
-  tombol engine **KL**.
-- Trading simulasi (paper trading) dengan margin/leverage, TP/SL otomatis,
-  likuidasi, dan riwayat.
-- Akun lokal (database perangkat), watchlist/favorit, workspace tersimpan.
-- Pencarian aset lintas 17 penyedia data, harga live Binance + penyedia finansial.
-- Fitur AI (opsional, via `GEMINI_API_KEY`).
-
-## Fitur PWA (Install ke Perangkat)
-
-- Pop-up instalasi otomatis saat browser menandai aplikasi bisa diinstall
-  (Chrome/Edge/Android/ChromeOS), plus tombol mengambang **Install App**.
-- Panduan instalasi manual untuk **iOS Safari**.
-- Setelah diinstall, aplikasi terbuka **fullscreen penuh** (kiri, kanan, atas,
-  bawah) tanpa bilah alamat — manifest `display: fullscreen` +
-  `display_override: ['fullscreen', 'standalone']`.
-- Logo & nama aplikasi: **Deddy ST** (ikon digenerate otomatis saat build dari
-  `public/icon.svg` + `scripts/generate-pwa-icons.mjs`, termasuk varian maskable).
+### 4. PWA Non-Blocking di Semua Perangkat
+- Banner instalasi tampil **ramping dan tidak menutupi teks maupun kontrol chart** di mobile, tablet, maupun desktop (memperhitungkan `--pm-header-h`, `--pm-rail-width`, dan `safe-area-inset`).
+- Dialog panduan detail (`PWAInstallModal`, termasuk langkah manual iOS Safari) hanya terbuka saat pengguna menekan tombol **Info** atau **Install** dan mendukung scroll di layar pendek/landscape.
+- Mendukung mode fullscreen (`display: fullscreen` + `display_override: ['fullscreen', 'standalone']`).
+- Ikon **Deddy ST** (`pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`, `apple-touch-icon.png`) digenerate otomatis saat `prebuild` dari `public/icon.svg` lewat `scripts/generate-pwa-icons.mjs`.
 
 ## Struktur Proyek
 
-```
+```text
 .
-├── index.html                     # Shell HTML + splash premount
+├── index.html                        # Shell HTML + premount splash
 ├── src/
-│   ├── main.tsx                   # Entry React + registerSW + PWAInstallGate
-│   ├── App.tsx                    # Shell terminal + engine switch (VST/KL)
+│   ├── main.tsx                      # Entry React + registerSW + PWAInstallGate
+│   ├── App.tsx                       # Shell terminal (Vela™ workspace)
 │   ├── components/
-│   │   ├── VelaChartPanel.tsx     # Integrasi Vela™ workspace (lazy-loaded)
-│   │   ├── TerminalChart.tsx      # Engine klasik (lightweight-charts)
-│   │   ├── PWAInstallModal.tsx    # Pop-up instalasi web app
-│   │   ├── PWAInstallGate.tsx     # Tombol install mengambang + auto pop-up
+│   │   ├── VelaChartPanel.tsx        # Integrasi Vela™ + auto-fit view
+│   │   ├── AssetHomeScreen.tsx       # Beranda aset global 22 API + pagination
+│   │   ├── AssetSearchModal.tsx      # Pencarian global 22 API & katalog per API
+│   │   ├── AssetLogo.tsx             # Logo aset dari API + fallback monogram
+│   │   ├── IndicatorLibraryModal.tsx # Pustaka indikator kustom Deddy
+│   │   ├── PaperTradingModal.tsx     # Trading simulasi multi-penyedia
+│   │   ├── PWAInstallGate.tsx        # Banner/chip install non-blocking responsif
+│   │   ├── PWAInstallModal.tsx       # Panduan install (scrollable, aman di mobile)
 │   │   └── ...
 │   ├── vela/
-│   │   ├── marketMap.ts           # Pemetaan simbol/timeframe terminal ↔ Vela
-│   │   ├── finProvider.ts         # DataProvider "DEDDY" (17 sumber finansial)
-│   │   ├── deddyOverlays.ts       # Overlay garis harga order paper-trading
-│   │   └── theme.ts               # Tema Vela aesthetic Deddy ST
-│   ├── services/                  # Binance API, financial sources, paper trading,
-│   │                              # auth lokal, database perangkat, sound engine
-│   └── chart/                     # Primitives engine klasik
-├── server.ts                      # Express: static dist + proxy Binance/finansial
-├── server/                        # Modul proxy (financial & binance)
-├── api/                           # Serverless proxy (Vercel-compatible)
-├── public/icon.svg                # Sumber desain ikon Deddy ST
-├── scripts/generate-pwa-icons.mjs # Generator ikon PWA (tanpa dependency)
-├── vite.config.ts                 # Vite + vite-plugin-pwa (manifest, workbox)
-├── NOTICE                         # Atribusi Vela™ / penyedia data
-└── package.json
+│   │   ├── classicIndicators.ts      # 68 indikator kustom Deddy untuk Vela™
+│   │   ├── deddyOverlays.ts          # Overlay garis order paper-trading
+│   │   ├── finProvider.ts            # DataProvider "DEDDY" (21 API non-Binance)
+│   │   ├── marketMap.ts              # Pemetaan simbol/timeframe terminal ↔ Vela
+│   │   └── theme.ts                  # Tema Vela selaras Deddy ST
+│   ├── indicators/                   # Logika perhitungan Support and Resistance, TRM Array, VWAP, dll.
+│   ├── services/                     # Binance API, financialSources, globalMarketIndex, paper trading
+│   └── validation/                   # Validasi simbol, query, indikator, dan trading
+├── server.ts                         # Express: static dist + proxy Binance/finansial
+├── server/
+│   ├── binance-proxy-core.mjs        # Proxy & streaming data Binance
+│   └── financial-proxy-core.mjs      # Allowlist & cache TTL 21 API publik
+├── api/                              # Serverless proxy (kompatibel Vercel)
+├── public/icon.svg                   # Sumber desain ikon Deddy ST
+├── scripts/generate-pwa-icons.mjs    # Generator ikon PWA otomatis
+├── vite.config.ts                    # Vite + vite-plugin-pwa (manifest, workbox)
+├── NOTICE                            # Atribusi Vela™ dan penyedia data
+└── package.json                      # Termasuk esbuild ^0.27.0 (kompatibel npm & bun)
 ```
-
-Ikon PWA (`pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`,
-`apple-touch-icon.png`) digenerate otomatis oleh `prebuild` setiap kali build,
-jadi repo tetap ringkas tanpa file biner.
 
 ## Menjalankan Lokal
 
 ```bash
-bun install          # atau: npm install
-bun run dev          # dev server (http://localhost:3000)
+npm install          # atau: bun install
+npm run dev          # dev server (http://localhost:3000)
 ```
+
+> **Catatan `esbuild`**: `package.json` menggunakan `"esbuild": "^0.27.0"` agar instalasi melalui `npm install` maupun `bun install` berjalan konsisten tanpa konflik versi.
 
 ## Build & Deploy Produksi
 
-Aplikasi ini **butuh server** (proxy data Binance/finansial, WebSocket), jadi
-tidak bisa hanya di-deploy sebagai file statis.
+Aplikasi ini memerlukan server Express bawaan untuk melayani proxy data pasar publik (dan streaming Binance):
 
 ```bash
-bun install          # atau: npm install
-bun run build        # menghasilkan dist/ + manifest.webmanifest + sw.js
-```
-
-Serve hasil build dengan server Express:
-
-```bash
-NODE_ENV=production PORT=3000 bun run start
-# atau dengan npm:
+npm install          # atau: bun install
+npm run build        # menghasilkan dist/ + ikon PWA + manifest + sw.js
 NODE_ENV=production PORT=3000 npm run start
 ```
 
-Variabel lingkungan (lihat `.env.example`):
+Atau dengan `bun`:
 
-- `PORT` — port server (default 3000)
-- `GEMINI_API_KEY` — opsional, untuk fitur AI
-- `NODE_ENV=production` — wajib agar Express menyajikan `dist/`
+```bash
+bun install
+bun run build
+NODE_ENV=production PORT=3000 bun run start
+```
+
+Variabel lingkungan (lihat `.env.example`):
+- `DISABLE_HMR` — nonaktifkan HMR pada lingkungan tertentu
+- `TRUST_PROXY_HOPS` — jumlah hop reverse proxy (mis. di belakang Vercel/Nginx)
 
 ### Deploy Docker
 
@@ -143,21 +119,12 @@ docker run -p 3000:3000 -e NODE_ENV=production deddy-super-terminal
 ### Deploy ke VPS
 
 ```bash
-git clone https://github.com/Azaxim-pro/Deddy_Super_terminal.git
-cd Deddy_Super_terminal
-bun install && bun run build
-NODE_ENV=production PORT=3000 pm2 start "bun run start" --name deddy-terminal
+git clone https://github.com/Azaxim-pro/vela-advanced-by-deddy.git
+cd vela-advanced-by-deddy
+npm install && npm run build
+NODE_ENV=production PORT=3000 pm2 start "npm run start" --name deddy-terminal
 ```
-
-### Catatan
-
-- PWA dianggap *installable* saat di-serve via **HTTPS** (atau localhost) dengan
-  manifest valid + service worker terdaftar — semua sudah disiapkan.
-- Data chart crypto mengalir langsung dari API publik Binance/Coinbase/Hyperliquid
-  (tanpa API key); sumber finansial lain melewati proxy server bawaan.
 
 ## Lisensi & Atribusi
 
-Kode proyek ini milik pemiliknya. Engine chart **Vela™** (@luxalgo/vela) dilisensikan
-Apache-2.0 oleh LuxAlgo — watermark atribusi Vela dipertahankan di setiap chart dan
-kredit lengkap ada di `NOTICE`.
+Kode proyek ini milik pemiliknya. Engine chart **Vela™** (`@luxalgo/vela`) dilisensikan Apache-2.0 oleh LuxAlgo — watermark atribusi Vela tetap dipertahankan pada chart dan kredit lengkap tercantum di `NOTICE`.

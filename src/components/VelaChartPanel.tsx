@@ -149,6 +149,55 @@ function applyCrosshairToVela(chart: Vela | null, enabled: boolean) {
   }
 }
 
+function applyAutoFitToVela(chart: Vela | null) {
+  if (!chart) return;
+  try {
+    chart.renderer.applyConfig({
+      margins: {
+        top: 10,
+        bottom: 10,
+        right: 8,
+      },
+    });
+  } catch {
+    /* noop */
+  }
+  try {
+    chart.renderer.set('autoScale', true);
+  } catch {
+    /* noop */
+  }
+  try {
+    chart.resize();
+  } catch {
+    /* noop */
+  }
+  try {
+    const rendererWithReset = chart.renderer as unknown as { resetView?: () => void };
+    if (typeof rendererWithReset.resetView === 'function') {
+      rendererWithReset.resetView();
+    } else {
+      chart.setVisibleRangePreset('ALL');
+    }
+  } catch {
+    try {
+      chart.setVisibleRangePreset('ALL');
+    } catch {
+      /* noop */
+    }
+  }
+}
+
+function scheduleAutoFitToVela(chart: Vela | null, timersRef: { current: number[] }) {
+  if (!chart) return;
+  for (const id of timersRef.current) window.clearTimeout(id);
+  timersRef.current = [];
+  applyAutoFitToVela(chart);
+  const t1 = window.setTimeout(() => applyAutoFitToVela(chart), 120);
+  const t2 = window.setTimeout(() => applyAutoFitToVela(chart), 420);
+  timersRef.current.push(t1, t2);
+}
+
 const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(function VelaChartPanel(
   {
     symbol,
@@ -193,28 +242,13 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
   const removeCbRef = useRef(onRemoveIndicator);
   removeCbRef.current = onRemoveIndicator;
   const [notice, setNotice] = useState<string | null>(null);
+  const fitTimersRef = useRef<number[]>([]);
 
   useImperativeHandle(
     ref,
     () => ({
       resetToDefaultView: () => {
-        const chart = chartRef.current;
-        if (!chart) return;
-        try {
-          chart.renderer.set('autoScale', true);
-        } catch {
-          /* noop */
-        }
-        try {
-          chart.setVisibleRangePreset('ALL');
-        } catch {
-          /* noop */
-        }
-        try {
-          chart.resize();
-        } catch {
-          /* noop */
-        }
+        scheduleAutoFitToVela(chartRef.current, fitTimersRef);
       },
     }),
     [],
@@ -426,6 +460,7 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
             timeframe: string;
           };
           if (nextSymbol) syncBack(nextSymbol, nextTf);
+          scheduleAutoFitToVela(ws.chart, fitTimersRef);
         });
 
         // Sinkron balik visibilitas indikator Klasik dari legend / object tree Vela™.
@@ -467,6 +502,7 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
         applyCrosshairToVela(ws.chart, crosshairEnabledRef.current);
         refreshDeddyOrdersOverlay(ws.chart);
         syncClassicIndicators(ws.chart, indicatorsRef.current);
+        scheduleAutoFitToVela(ws.chart, fitTimersRef);
       })
       .catch((err) => {
         if (!disposed) {
@@ -474,8 +510,20 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
         }
       });
 
+    let resizeObs: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObs = new ResizeObserver(() => {
+        if (disposed || !chartRef.current) return;
+        applyAutoFitToVela(chartRef.current);
+      });
+      resizeObs.observe(host);
+    }
+
     return () => {
       disposed = true;
+      for (const id of fitTimersRef.current) window.clearTimeout(id);
+      fitTimersRef.current = [];
+      resizeObs?.disconnect();
       if (rawPicker && origOpen) rawPicker.open = origOpen;
       if (rawPicker && origType) rawPicker.type = origType;
       try {
@@ -521,6 +569,9 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
     appliedRef.current = key;
     void ws.chart
       .setMarket({ symbol: next.symbol, timeframe: velaTf })
+      .then(() => {
+        scheduleAutoFitToVela(ws.chart, fitTimersRef);
+      })
       .catch((err) => {
         setNotice(err instanceof Error ? err.message : `Gagal memuat ${next.symbol} (${timeframe}) di Vela.`);
       });
