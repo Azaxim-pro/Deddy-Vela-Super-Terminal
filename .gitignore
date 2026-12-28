@@ -6,6 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+.vercel/
 
 # PWA icons are generated at build time (npm run build / bun run build)
 # by scripts/generate-pwa-icons.mjs — no binary files in git needed.

@@ -1,0 +1,12 @@
+# File yang tidak perlu diunggah saat deploy ke Vercel (CLI `vercel` / unggahan file).
+# Vercel membangun dist/ sendiri dari sumber, dan fungsi api/** hanya butuh server/*.mjs.
+.git
+node_modules
+dist
+docs
+.vercel
+Dockerfile
+.dockerignore
+.env*
+*.log
+scripts/verify-api-sync.mjs

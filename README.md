@@ -17,7 +17,7 @@ Seluruh fitur chart klasik telah dipindahkan penuh ke **Vela™** dan engine kla
 ### 2. Indikator (70+ Native Vela + 68 Kustom Deddy)
 Seluruh 68 indikator kustom di `src/vela/classicIndicators.ts` terintegrasi langsung ke Vela:
 - **Support and Resistance (10 Zona)**: menampilkan 10 zona horizontal Support and Resistance yang dibagi rata dari 500 candle terakhir dengan ukuran jarak (*gap*) antar zona yang seragam.
-- **TRM Array (500 Candle HD Liquid Glass)**: overlay visual sepanjang 500 candle history dengan warna terang mengkilat multi-lapisan (body, rim, glow, highlight specular, dan garis kontur puncak) **tanpa sinyal BUY/SELL**.
+- **TRM Array (500 Candle HD Liquid Glass)**: overlay visual sepanjang 500 candle history dengan warna terang mengkilap multi-lapisan (body, rim, glow, highlight specular, dan garis kontur puncak) **tanpa sinyal BUY/SELL**.
 - **Indikator lainnya**: Dual Squeeze Momentum, VWAP + Bands, Volume Profile, BB4 SMMA, Stochastic, Horizontal Lines, serta seluruh indikator quant/momentum/volatilitas lainnya.
 
 ### 3. 22 API Publik Tanpa API Key (Katalog Lengkap + Logo Aset)
@@ -53,7 +53,7 @@ Kemampuan katalog & pencarian:
 │   │   ├── AssetSearchModal.tsx      # Pencarian global 22 API & katalog per API
 │   │   ├── AssetLogo.tsx             # Logo aset dari API + fallback monogram
 │   │   ├── IndicatorLibraryModal.tsx # Pustaka indikator kustom Deddy
-│   │   ├── PaperTradingModal.tsx     # Trading simulasi multi-penyedia
+│   │   ├── PaperTradingModal.tsx      # Trading simulasi multi-penyedia
 │   │   ├── PWAInstallGate.tsx        # Banner/chip install non-blocking responsif
 │   │   ├── PWAInstallModal.tsx       # Panduan install (scrollable, aman di mobile)
 │   │   └── ...
@@ -71,18 +71,22 @@ Kemampuan katalog & pencarian:
 │   ├── binance-proxy-core.mjs        # Proxy & streaming data Binance
 │   └── financial-proxy-core.mjs      # Allowlist & cache TTL 21 API publik
 ├── api/                              # Serverless proxy (kompatibel Vercel)
+├── vercel.json                       # Konfigurasi deploy Vercel: Vite + api/**, region sin1, fallback SPA
+├── .vercelignore                     # File yang diabaikan saat unggah deploy ke Vercel
 ├── public/icon.svg                   # Sumber desain ikon Deddy ST
 ├── scripts/generate-pwa-icons.mjs    # Generator ikon PWA otomatis
 ├── scripts/verify-api-sync.mjs       # Verifikasi & stress test 22 penyedia API
+├── docs/                             # Dokumen referensi internal (tidak ikut di-deploy)
 ├── vite.config.ts                    # Vite + vite-plugin-pwa (manifest, workbox)
 ├── NOTICE                            # Atribusi Vela™ dan penyedia data
-└── package.json                      # Termasuk esbuild ^0.27.0 (kompatibel npm & bun)
+├── package.json                      # Termasuk esbuild ^0.27.0 (kompatibel npm & bun)
+└── package-lock.json                # Lockfile npm — build reproducible (`npm ci`)
 ```
 
 ## Menjalankan Lokal
 
 ```bash
-npm install          # atau: bun install
+npm install          # memakai package-lock.json bila tersedia (atau: bun install)
 npm run dev          # dev server (http://localhost:3000)
 ```
 
@@ -90,10 +94,10 @@ npm run dev          # dev server (http://localhost:3000)
 
 ## Build & Deploy Produksi
 
-Aplikasi ini memerlukan server Express bawaan untuk melayani proxy data pasar publik (dan streaming Binance):
+Untuk hosting mandiri (VPS/Docker) aplikasi memakai server Express bawaan untuk melayani frontend statis dari `dist/`, proxy data pasar publik, dan streaming Binance. Di Vercel, proxy berjalan sebagai Serverless Functions dari `api/` tanpa server Express (lihat **Deploy ke Vercel** di bawah).
 
 ```bash
-npm install          # atau: bun install
+npm install          # memakai package-lock.json bila tersedia (atau: bun install)
 npm run build        # menghasilkan dist/ + ikon PWA + manifest + sw.js
 NODE_ENV=production PORT=3000 npm run start
 ```
@@ -110,6 +114,28 @@ Variabel lingkungan (lihat `.env.example`):
 - `DISABLE_HMR` — nonaktifkan HMR pada lingkungan tertentu
 - `TRUST_PROXY_HOPS` — jumlah hop reverse proxy (mis. di belakang Vercel/Nginx)
 
+### Deploy ke Vercel (Serverless)
+
+Proxy data pasar berjalan sebagai Vercel Functions dari `api/` — `api/market/[...path].js` (Binance Spot & Futures) dan `api/financial/[...path].js` (21 API publik lainnya) — keduanya memakai inti proxy yang sama dengan server Express (`server/*.mjs`). Frontend statis disajikan dari `dist/`. Seluruh aturan deploy ada di `vercel.json`:
+
+- `framework: vite`, `buildCommand: npm run build` (`prebuild` men-generate ikon PWA lalu `vite build`), `outputDirectory: dist`. Instalasi memakai default Vercel (`npm install`), yang mengikuti `package-lock.json` bila file itu ada.
+- `regions: ["sin1"]` — region function Singapura: terdekat dari pengguna Indonesia/bursa Asia dan menghindari geo-block bursa crypto untuk IP Amerika (default `iad1`).
+- Fallback SPA hanya untuk path tanpa ekstensi file dan di luar `/api/` (fungsi `api/**` tetap dilayani lebih dulu); aset ber-hash di `assets/` di-cache immutable, sedangkan `sw.js`, `workbox-*.js`, `manifest.webmanifest`, dan `index.html` selalu di-revalidate agar update PWA langsung terpakai.
+
+Cara termudah: hubungkan repositori GitHub ini di Dashboard Vercel (framework **Vite** terdeteksi otomatis, branch produksi `main`); setiap push otomatis di-build dan deploy. Atau dari folder proyek:
+
+```bash
+npm install && npm run build   # verifikasi build lokal (opsional)
+npx vercel --prod         # deploy CLI dari folder proyek
+```
+
+Catatan:
+- Tidak ada variabel lingkungan wajib — seluruh API publik tanpa key.
+- Streaming SSE (`/api/stream`, `/api/market-tickers-stream`) hanya ada di server Express (Docker/VPS); di Vercel aplikasi otomatis memakai WebSocket langsung ke Binance.
+- Vercel Authentication (Deployment Protection) default aktif untuk URL `*.vercel.app`; agar situs dapat diakses publik, nonaktifkan di **Project Settings → Deployment Protection** atau gunakan domain kustom.
+- Setelah deploy, jalankan `node scripts/verify-api-sync.mjs --base https://<proyek>.vercel.app` untuk memverifikasi seluruh rute proxy.
+- Folder `docs/` (dokumen referensi internal) sengaja tidak ikut di-deploy (lihat `.vercelignore`).
+
 ### Deploy Docker
 
 ```bash
@@ -120,8 +146,8 @@ docker run -p 3000:3000 -e NODE_ENV=production deddy-super-terminal
 ### Deploy ke VPS
 
 ```bash
-git clone https://github.com/Azaxim-pro/vela-advanced-by-deddy.git
-cd vela-advanced-by-deddy
+git clone https://github.com/Azaxim-pro/Deddy-Vela-Super-Terminal.git
+cd Deddy-Vela-Super-Terminal
 npm install && npm run build
 NODE_ENV=production PORT=3000 pm2 start "npm run start" --name deddy-terminal
 ```
