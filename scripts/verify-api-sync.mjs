@@ -79,7 +79,7 @@ const PROVIDERS = [
   ] },
   { id: 'poloniex', label: 'Poloniex', routes: [
     { name: 'quote', path: '/api/financial/poloniex/markets/BTC_USDT/price', expect: { path: 'price', gt: 0 } },
-    { name: 'candles', path: '/api/financial/poloniex/markets/BTC_USDT/candles?interval=60&limit=10', expect: { minItems: 1 } },
+    { name: 'candles', path: '/api/financial/poloniex/markets/BTC_USDT/candles?interval=HOUR_1&limit=10', expect: { minItems: 1 } },
   ] },
   { id: 'cryptocom', label: 'Crypto.com', routes: [
     { name: 'quote', path: '/api/financial/cryptocom/public/get-tickers?instrument_name=BTC_USDT', expect: { path: 'result.data.0' } },
