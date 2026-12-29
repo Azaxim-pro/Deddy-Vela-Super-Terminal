@@ -3,5 +3,5 @@
   "description": "Terminal pasar profesional lintas perangkat: chart presisi, crosshair ON/OFF, indikator, data pasar publik, trading simulasi, riwayat, dan akun lokal. Workspaces: assets, chart, trade, history, account (Aset, Chart, Trade, Riwayat, Akun).",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"],
-  "version": "2.18.0"
+  "version": "2.18.1"
 }

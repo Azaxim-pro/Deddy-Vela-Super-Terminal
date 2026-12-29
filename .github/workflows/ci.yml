@@ -1,0 +1,59 @@
+name: CI & Verifikasi Produksi
+
+# Setiap update yang masuk ke main (atau PR) diuji otomatis:
+#   1. quality           — type check + build produksi wajib lulus
+#   2. verify-production — setelah deploy Vercel berjalan, seluruh penyedia API
+#                          inti diverifikasi lewat proxy produksi. Gagal di sini
+#                          berarti deploy terbaru rusak — sinyal langsung.
+# Deploy ke produksi sendiri ditangani integrasi Git Vercel (push main = deploy).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Type check & build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  verify-production:
+    name: Verifikasi deploy produksi
+    needs: quality
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tunggu deploy, lalu verifikasi penyedia API inti
+        run: |
+          ok=0
+          for i in 1 2 3 4 5; do
+            echo "Percobaan $i ..."
+            if node scripts/verify-api-sync.mjs --mode quick --rounds 1 --concurrency 2 --only binance,okx,bybit; then
+              ok=1
+              break
+            fi
+            echo "Belum lulus — menunggu 60 detik (deploy Vercel sedang berjalan)..."
+            sleep 60
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::Verifikasi produksi gagal setelah 5 percobaan"
+            exit 1
+          fi

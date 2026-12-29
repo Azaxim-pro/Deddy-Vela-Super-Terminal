@@ -30,6 +30,23 @@ import {
   type TerminalMarketRef,
 } from '../vela/marketMap';
 import { DEDDY_VELA_STORAGE_KEY, deddyVelaTheme } from '../vela/theme';
+
+/**
+ * Grace window echo-suppression sinkron balik Vela → terminal (ms).
+ * Event `market:changed` yang membawa simbol lama/hydrated yang tiba dalam
+ * jendela ini setelah terminal memicu setMarket dianggap stale echo, bukan
+ * perubahan niat pengguna. 4 detik: cukup longgar untuk hydrate lambat,
+ * cukup pendek agar interaksi asli pengguna di dalam chart tetap responsif.
+ */
+const SYNC_GRACE_MS = 4_000;
+/**
+ * Jendela echo basi (ms): market:changed yang membawa simbol yang diterapkan
+ * terminal dalam jendela ini — tapi bukan intent aktif — dianggap sisa
+ * teardown/hydrate, bukan perubahan pengguna. (Pemilih simbol utama di dalam
+ * chart Vela sudah dialihkan ke pencarian global terminal, sehingga perubahan
+ * simbol asli hampir selalu lewat state terminal.)
+ */
+const STALE_ECHO_WINDOW_MS = 12_000;
 import {
   registerDeddyOrdersOverlay,
   refreshDeddyOrdersOverlay,
@@ -228,6 +245,13 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
   const wsRef = useRef<VelaWorkspace | null>(null);
   const chartRef = useRef<Vela | null>(null);
   const appliedRef = useRef<string>('');
+  // Intent setMarket terakhir yang dipicu state terminal + timestamp.
+  // Dipakai untuk menekan event echo/stale dari chart (lihat syncBack).
+  const pendingIntentRef = useRef<{ key: string; at: number } | null>(null);
+  // Riwayat key yang baru saja diterapkan terminal (key -> timestamp).
+  // Event market:changed yang membawa simbol yang sudah kita tinggalkan dalam
+  // jendela pendek = echo basi (teardown langganan / hydrate provider lambat).
+  const appliedHistoryRef = useRef<Map<string, number>>(new Map());
   const syncedClassicRef = useRef<Map<string, SyncedClassicEntry>>(new Map());
   const velaIdToInstanceRef = useRef<Map<string, string>>(new Map());
   const indicatorsRef = useRef<IndicatorInstance[]>(activeIndicators);
@@ -450,7 +474,27 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
       const mapped = fromVelaMarket(velaSymbol);
       if (!mapped) return;
       const tf = velaTfToTerminal(velaTf);
-      appliedRef.current = marketKey(mapped, tf);
+      const key = marketKey(mapped, tf);
+      // (1) Echo persis dari setMarket yang kita picu sendiri:
+      //     state terminal sudah sama — abaikan, jangan sentuh state.
+      if (key === appliedRef.current) return;
+      // (2) Grace window setelah terminal memicu setMarket: event dengan simbol
+      //     LAMA (echo hydrate workspace persist / antrean provider) tidak boleh
+      //     membajak pilihan aset yang baru saja dilakukan pengguna. Ini akar
+      //     bug "pilih aset A, terbuka aset B".
+      const pending = pendingIntentRef.current;
+      if (pending && Date.now() - pending.at < SYNC_GRACE_MS && pending.key !== key) {
+        return;
+      }
+      // (3) Echo basi dari simbol yang sudah kita tinggalkan baru-baru ini:
+      //     teardown langganan / penyelesaian fetch provider bisa memancarkan
+      //     market:changed jauh setelah pengguna pindah aset. Event yang cocok
+      //     dengan key yang diterapkan terminal dalam jendela ini dibuang.
+      const prevAppliedAt = appliedHistoryRef.current.get(key);
+      if (prevAppliedAt && Date.now() - prevAppliedAt < STALE_ECHO_WINDOW_MS) {
+        return;
+      }
+      appliedRef.current = key;
       changeCbRef.current?.({ ...mapped, timeframe: tf });
     };
 
@@ -574,6 +618,13 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
     }
     if (appliedRef.current === key) return;
     appliedRef.current = key;
+    pendingIntentRef.current = { key, at: Date.now() };
+    appliedHistoryRef.current.set(key, Date.now());
+    // buang riwayat lebih tua dari dua kali jendela echo agar Map tetap kecil
+    const now = Date.now();
+    for (const [k, at] of appliedHistoryRef.current) {
+      if (now - at > STALE_ECHO_WINDOW_MS * 2) appliedHistoryRef.current.delete(k);
+    }
     void ws.chart
       .setMarket({ symbol: next.symbol, timeframe: velaTf })
       .then(() => {
