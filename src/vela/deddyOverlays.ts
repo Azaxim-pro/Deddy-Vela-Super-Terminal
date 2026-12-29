@@ -2,13 +2,15 @@
  * Deddy ST — overlay chart Vela untuk fitur terminal.
  *
  * `deddy.orders`: native indicator LEGEND-LESS (host-owned overlay) yang menggambar:
- *  1. Garis harga order paper-trading yang masih terbuka (ENTRY / TP / SL / LIQ).
- *  2. Label posisi terbuka — sisi (BUY/SELL), harga rata-rata order, dan PnL — di sebelah
- *     kiri candle terakhir (jarak satu candle) pada level harga terakhir chart. PnL dihitung
- *     ulang pada setiap tick dari harga chart (1 lot = 1 unit aset), sehingga nilainya
- *     otomatis menyesuaikan mengikuti pergerakan harga.
- *  3. Order yang sudah ditutup: garis dari harga buka → harga tutup (panah di titik tutup)
- *     plus label BUY/SELL di kedua ujungnya.
+ *  1. Garis harga order paper-trading yang masih terbuka (ENTRY / TP / SL / LIQ) — semua
+ *     bergaris putus-putus. TP / SL / LIQ diberi label teks kecil berisi nama level dan
+ *     harga, karena price line Vela tidak menggambar judul.
+ *  2. Label posisi terbuka — sisi (BUY/SELL), harga rata-rata order, dan PnL — DI TITIK
+ *     HARGA ENTRY posisi (satu candle di kiri candle terakhir), bukan mengikuti harga
+ *     terakhir. Hanya PnL yang dihitung ulang tiap tick dari harga chart (1 lot = 1 unit
+ *     aset); posisi label tetap menempel di harga entry.
+ *  3. Order yang sudah ditutup: garis putus-putus dari harga buka → harga tutup (panah di
+ *     titik tutup) TANPA teks.
  *
  * Ketebalan garis dan ukuran label memakai satu nilai standar untuk web, PWA/app, phone,
  * tablet, maupun desktop (stage Vela render 1:1 pixel di semua perangkat).
@@ -34,8 +36,6 @@ const BUY_COLOR = '#22C58B';
 const SELL_COLOR = '#E5484D';
 const TEXT_ON_BUY = '#0B0B0D';
 const TEXT_ON_SELL = '#FFFFFF';
-const NEUTRAL_BUBBLE = '#121215';
-const TEXT_ON_NEUTRAL = '#F2F0EB';
 
 export interface DeddyOrderLine {
   /** Harga order (limit/entry). */
@@ -45,6 +45,8 @@ export interface DeddyOrderLine {
   /** Warna garis; default: hijau untuk buy, merah untuk sell. */
   color?: string;
   side?: 'buy' | 'sell';
+  /** Bila true, garis mendapat label teks kecil "LABEL harga" di ujung kanan chart. */
+  showText?: boolean;
 }
 
 let orderLines: DeddyOrderLine[] = [];
@@ -130,8 +132,8 @@ export interface DeddyOverlayMetrics {
   lineWidth: number;
   /** Ukuran teks label posisi terbuka. */
   labelSize: BoxTextSize;
-  /** Ukuran teks label ujung order tertutup (satu tingkat di bawah label posisi). */
-  tradeLabelSize: BoxTextSize;
+  /** Ukuran teks label level TP / SL / LIQ. */
+  levelLabelSize: BoxTextSize;
 }
 
 /**
@@ -139,10 +141,10 @@ export interface DeddyOverlayMetrics {
  * tablet, desktop). Stage Vela di shell aplikasi dikompensasi terhadap zoom perangkat
  * (`.pm-vela-stage { zoom: 1 / --pm-app-scale }`, lihat index.css), sehingga chart selalu
  * render 1:1 pixel di semua perangkat — satu nilai standar berlaku di mana-mana:
- * garis 2 px (sebelumnya 1 px, terlalu tipis) dan label ukuran normal.
+ * garis tipis 1.5 px dan label kecil agar tidak menutupi candle.
  */
 export function getDeddyOverlayMetrics(): DeddyOverlayMetrics {
-  return { lineWidth: 2, labelSize: 'normal', tradeLabelSize: 'small' };
+  return { lineWidth: 1.5, labelSize: 'small', levelLabelSize: 'small' };
 }
 
 function formatPrice(value: number, precision: number): string {
@@ -245,49 +247,66 @@ export function registerDeddyOrdersOverlay(): void {
         const labels: DrawingLabel[] = [];
         const lines: DrawingLine[] = [];
 
-        // 2. Label posisi terbuka: satu candle di kiri candle terakhir, pada level harga
-        //    terakhir chart. Dihitung ulang setiap tick, jadi PnL mengikuti harga chart.
-        if (last && Number.isFinite(chartPrice) && chartPrice > 0 && data.positions.length > 0) {
-          const anchorBar = Math.max(0, bars.length - 2);
-          const precision = data.pricePrecision;
-          const rows = data.positions.map((pos) => computePositionRow(pos, chartPrice));
-          const only = rows.length === 1 ? rows[0] : null;
-          const text = rows
-            .map((row) => {
-              const arrow = row.side === 'buy' ? '▲' : '▼';
-              const title = row.side === 'buy' ? 'BUY' : 'SELL';
-              const roe =
-                row.roePct === null
-                  ? ''
-                  : ` (${row.roePct >= 0 ? '+' : ''}${row.roePct.toFixed(1)}%)`;
-              return `${arrow} ${title} ${formatLots(row.lots)} @ ${formatPrice(row.avgEntryPrice, precision)}\nPnL ${formatUsd(row.pnlUsd)}${roe}`;
-            })
-            .join('\n');
-          labels.push({
-            ...labelBase(DEDDY_ORDERS_TYPE, 'position', metrics.labelSize),
-            xloc: 'bar_index',
-            x: anchorBar,
-            y: chartPrice,
-            text,
-            style: 'label_right',
-            color: only ? (only.side === 'buy' ? BUY_COLOR : SELL_COLOR) : NEUTRAL_BUBBLE,
-            textColor: only
-              ? only.side === 'buy'
-                ? TEXT_ON_BUY
-                : TEXT_ON_SELL
-              : TEXT_ON_NEUTRAL,
-            textAlign: 'left',
+        // 1b. Teks level (TP / SL / LIQ): "SL 12,340.00" di ujung kanan chart, pada
+        //     level garisnya. Price line Vela tidak menggambar judul, jadi perlu label.
+        if (last) {
+          getDeddyOrderLines().forEach((line, idx) => {
+            if (!line.showText) return;
+            const color = line.color ?? (line.side === 'sell' ? SELL_COLOR : BUY_COLOR);
+            labels.push({
+              ...labelBase(
+                DEDDY_ORDERS_TYPE,
+                `level-${idx}-${line.label ?? ''}`,
+                metrics.levelLabelSize,
+              ),
+              xloc: 'bar_index',
+              x: bars.length - 1,
+              y: line.price,
+              text: `${line.label ?? ''} ${formatPrice(line.price, data.pricePrecision)}`.trim(),
+              style: 'label_right',
+              color,
+              textColor: line.side === 'sell' ? TEXT_ON_SELL : TEXT_ON_BUY,
+              textAlign: 'center',
+            });
           });
         }
 
-        // 3. Order yang sudah ditutup: garis harga buka → harga tutup (panah di titik
-        //    tutup, warna mengikuti profit/loss) + label BUY/SELL di kedua ujungnya.
+        // 2. Label posisi terbuka: DI TITIK HARGA ENTRY posisi (tetap, tidak mengikuti
+        //    harga terakhir), satu candle di kiri candle terakhir. PnL tetap dihitung
+        //    ulang tiap tick dari harga chart. Bila ada posisi buy dan sell sekaligus,
+        //    masing-masing mendapat label sendiri pada harga entry-nya.
+        if (last && Number.isFinite(chartPrice) && chartPrice > 0) {
+          const anchorBar = Math.max(0, bars.length - 2);
+          const precision = data.pricePrecision;
+          data.positions.forEach((pos, i) => {
+            const row = computePositionRow(pos, chartPrice);
+            const arrow = row.side === 'buy' ? '▲' : '▼';
+            const title = row.side === 'buy' ? 'BUY' : 'SELL';
+            const roe =
+              row.roePct === null
+                ? ''
+                : ` (${row.roePct >= 0 ? '+' : ''}${row.roePct.toFixed(1)}%)`;
+            labels.push({
+              ...labelBase(DEDDY_ORDERS_TYPE, `position-${i}-${row.side}`, metrics.labelSize),
+              xloc: 'bar_index',
+              x: anchorBar,
+              y: pos.avgEntryPrice,
+              text: `${arrow} ${title} ${formatLots(row.lots)} @ ${formatPrice(row.avgEntryPrice, precision)}\nPnL ${formatUsd(row.pnlUsd)}${roe}`,
+              style: 'label_right',
+              color: row.side === 'buy' ? BUY_COLOR : SELL_COLOR,
+              textColor: row.side === 'buy' ? TEXT_ON_BUY : TEXT_ON_SELL,
+              textAlign: 'left',
+            });
+          });
+        }
+
+        // 3. Order yang sudah ditutup: garis putus-putus harga buka → harga tutup (panah
+        //    di titik tutup, warna mengikuti profit/loss), tanpa teks.
         if (last && Number.isFinite(lastTime)) {
           for (const trade of data.closedTrades) {
             if (trade.closedAtMs < firstTime) continue; // seluruhnya sebelum riwayat termuat
             const x2 = Math.min(trade.closedAtMs, lastTime);
             const x1 = Math.min(trade.openedAtMs, x2);
-            const entryIsBuy = trade.side === 'buy';
             const profit = trade.pnlUsd >= 0;
             const lineColor = profit ? BUY_COLOR : SELL_COLOR;
             lines.push({
@@ -307,37 +326,10 @@ export function registerDeddyOrdersOverlay(): void {
               color: lineColor,
               invisible: false,
               width: metrics.lineWidth,
-              style: 'solid',
+              style: 'dashed',
               arrowLeft: false,
               arrowRight: true,
               overlay: true,
-            });
-            const entryColor = entryIsBuy ? BUY_COLOR : SELL_COLOR;
-            const exitColor = entryIsBuy ? SELL_COLOR : BUY_COLOR;
-            labels.push({
-              ...labelBase(DEDDY_ORDERS_TYPE, `trade-entry-${trade.orderId}`, metrics.tradeLabelSize),
-              xloc: 'bar_time',
-              x: x1,
-              y: trade.entryPrice,
-              text: `${entryIsBuy ? 'BUY' : 'SELL'} ${formatLots(trade.lots)}`,
-              style: 'label_right',
-              color: entryColor,
-              textColor: entryIsBuy ? TEXT_ON_BUY : TEXT_ON_SELL,
-              textAlign: 'center',
-            });
-            // Label exit diletakkan di sisi menjauhi garis (di atas bila exit > entry, di
-            // bawah bila sebaliknya) agar tidak memanjang ke arah candle terakhir dan tidak
-            // menutupi label posisi terbuka.
-            labels.push({
-              ...labelBase(DEDDY_ORDERS_TYPE, `trade-exit-${trade.orderId}`, metrics.tradeLabelSize),
-              xloc: 'bar_time',
-              x: x2,
-              y: trade.exitPrice,
-              text: `${entryIsBuy ? 'SELL' : 'BUY'}\n${formatUsd(trade.pnlUsd)}`,
-              style: trade.exitPrice >= trade.entryPrice ? 'label_down' : 'label_up',
-              color: exitColor,
-              textColor: entryIsBuy ? TEXT_ON_SELL : TEXT_ON_BUY,
-              textAlign: 'center',
             });
           }
         }
