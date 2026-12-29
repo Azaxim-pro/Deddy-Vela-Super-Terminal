@@ -1,7 +1,7 @@
 {
-  "name": "Pro Market Terminal",
-  "description": "Terminal pasar profesional lintas perangkat: chart presisi, crosshair ON/OFF, indikator, data pasar publik, trading simulasi, riwayat, dan akun lokal. Workspaces: assets, chart, trade, history, account (Aset, Chart, Trade, Riwayat, Akun).",
+  "name": "Deddy Vela Super Terminal",
+  "description": "Terminal charting & paper trading profesional berbasis Vela™. Satu sumber kebenaran: versi terkini saja. Chart presisi, 22 API publik, indikator Deddy + Vela, paper trading multi-penyedia, closed trade markers, PWA.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"],
-  "version": "2.20.0"
+  "version": "2.21.0"
 }
