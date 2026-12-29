@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
+import { Analytics } from '@vercel/analytics/react';
 import App from './App.tsx';
 import { AppGate } from './components/AppGate.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
@@ -87,6 +88,7 @@ if (rootEl) {
         {/* Pop-up + tombol install PWA; mount setelah splash selesai */}
         <PWAInstallGate />
       </AppGate>
+      <Analytics />
     </ErrorBoundary>
   );
 }
