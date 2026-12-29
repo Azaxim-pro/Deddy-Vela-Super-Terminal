@@ -799,19 +799,15 @@ export const AccountOverviewScreen: React.FC<AccountOverviewScreenProps> = ({
                             <span className="w-1.5 h-1.5 rounded-full bg-[#EAB354] shrink-0" />
                           )}
                         </div>
+                        {/* Kotak tanggal hanya menampilkan Profit/Loss + warna latar; angka PnL ada di tooltip. */}
                         {hasTrades ? (
-                          <>
-                            <span
-                              className={`font-mono text-[10px] font-bold tabular-nums text-center ${
-                                isProfit ? 'text-[#22C58B]' : isLoss ? 'text-[#E5484D]' : 'text-stone-300'
-                              }`}
-                            >
-                              {signedUsd(cell.totalPnlUsd)}
-                            </span>
-                            <span className="font-mono text-[9px] text-stone-400 text-center">
-                              {cell.tradeCount}T
-                            </span>
-                          </>
+                          <span
+                            className={`font-mono text-[10px] font-bold uppercase tracking-wide text-center ${
+                              isProfit ? 'text-[#22C58B]' : isLoss ? 'text-[#E5484D]' : 'text-stone-300'
+                            }`}
+                          >
+                            {isProfit ? 'Profit' : isLoss ? 'Loss' : 'BE'}
+                          </span>
                         ) : (
                           <span className="font-mono text-[10px] text-stone-600 text-center">–</span>
                         )}
