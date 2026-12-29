@@ -2545,3 +2545,15 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================================
+ * Chart Vela — penyesuaian gerbang terminal
+ * Prinsip: SATU gerbang pencarian aset per workspace. Header terminal sudah
+ * punya tombol simbol + pencarian global; chip simbol di bar bawah chart
+ * (vela-mb-symb) duplikat dan membingungkan — disembunyikan. Timeframe,
+ * indikator, dan alat menggambar di bar tetap tersedia.
+ * ========================================================================== */
+.vela-mb-symb,
+.vela-mb-symbol {
+  display: none !important;
+}

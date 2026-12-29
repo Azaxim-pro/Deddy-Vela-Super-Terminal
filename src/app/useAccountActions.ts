@@ -15,6 +15,7 @@ import {
   saveLocalWatchlistSync,
 } from '../services/paperStorage';
 import { validateMarket, validateSymbol, validateWatchlistItemInput } from '../validation/index';
+import { findBinanceAssetSync } from '../services/binanceApi';
 import {
   getLocalFavorites,
   resolveTimeframeForMarket,
@@ -60,6 +61,9 @@ export function useAccountActions(deps: AccountActionsDeps): AccountActionsApi {
     setSymbol,
     setMarket,
     setTimeframe,
+    setFinInstrument,
+    setPricePrecision,
+    setTickSize,
     chartHandleRef,
     userMutatedWatchlistRef,
     userMutatedWorkspaceRef,
@@ -269,9 +273,19 @@ export function useAccountActions(deps: AccountActionsDeps): AccountActionsApi {
     const mRes = validateMarket(mkt);
     if (!sRes.ok || !mRes.ok) return;
     userMutatedWorkspaceRef.current = true;
+    // Gerbang hanya membawa simbol + pasar (watchlist / workspace trade / modal
+    // akun): pastikan keluar dari instrument finansial aktif, dan presisi harga
+    // + tick size ikut katalog — kalau tidak, chart bisa terbuka dengan aset
+    // lama (finInstrument masih menempel) atau format harga salah.
+    setFinInstrument(null);
     setSymbol(sRes.value);
     setMarket(mRes.value);
     setTimeframe((prev) => resolveTimeframeForMarket(prev, mRes.value));
+    const asset = findBinanceAssetSync(sRes.value, mRes.value);
+    if (asset) {
+      setPricePrecision(asset.pricePrecision);
+      setTickSize(asset.tickSize);
+    }
   }, []);
 
   const handleResetChartDefault = useCallback(() => {

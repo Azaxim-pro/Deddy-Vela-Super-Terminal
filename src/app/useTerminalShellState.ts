@@ -28,6 +28,7 @@ import {
   setLastActivity,
   type MainScreen,
 } from './terminalHelpers';
+import { consumeTerminalEntryIntent } from './entryIntent';
 
 export interface TerminalShellState {
   activeScreen: MainScreen;
@@ -118,7 +119,11 @@ export interface TerminalShellState {
 }
 
 export function useTerminalShellState(): TerminalShellState {
-  const [activeScreen, setActiveScreen] = useState<MainScreen>(() => readMainScreen());
+  // Intent masuk dari Gerbang Jelajah (hub web) — dibaca sekali, lalu hangus.
+  const [entryIntent] = useState(() => consumeTerminalEntryIntent());
+  const [activeScreen, setActiveScreen] = useState<MainScreen>(
+    () => entryIntent?.screen ?? readMainScreen(),
+  );
   useEffect(() => {
     try { window.localStorage.setItem(LOCAL_MAIN_SCREEN_KEY, activeScreen); } catch { /* local screen restore is best effort */ }
   }, [activeScreen]);
@@ -175,6 +180,12 @@ export function useTerminalShellState(): TerminalShellState {
     [],
   );
   const [assetHomeView, setAssetHomeView] = useState<'all' | 'ranking' | 'providers' | 'favorites'>('all');
+  // Hub "Cari aset": begitu terminal mount, buka pencarian global dengan query hub.
+  const entryQuery = entryIntent?.searchQuery ?? '';
+  useEffect(() => {
+    if (entryQuery) openAssetSearch('chart', 'global', entryQuery);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [streamStatus, setStreamStatus] = useState<

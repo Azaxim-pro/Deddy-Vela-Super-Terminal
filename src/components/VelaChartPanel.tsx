@@ -40,6 +40,11 @@ import { DEDDY_VELA_STORAGE_KEY, deddyVelaTheme } from '../vela/theme';
  */
 const SYNC_GRACE_MS = 4_000;
 /**
+ * Penjaga mount (ms): semua market:changed dalam jendela ini setelah chart
+ * mount dianggap echo hydrate workspace persist dan dibuang total.
+ */
+const MOUNT_GUARD_MS = 3_500;
+/**
  * Jendela echo basi (ms): market:changed yang membawa simbol yang diterapkan
  * terminal dalam jendela ini — tapi bukan intent aktif — dianggap sisa
  * teardown/hydrate, bukan perubahan pengguna. (Pemilih simbol utama di dalam
@@ -427,6 +432,10 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
       watermark: true,
       statusline: true,
       bottombar: true,
+      // Satu gerbang pencarian aset saja: chip simbol bawaan Vela (topbar di
+      // desktop, bottom bar sentuh di ponsel) dihapus — cari aset lewat tombol
+      // simbol di header terminal. Entry lain (timeframes, indikator, dsb.) utuh.
+      topbar: { left: ['compare', 'timeframes', 'style', 'layout', 'indicators', 'actions', 'undo-redo'] },
       volume: true,
       symbolMenuFromKey: true,
       animations: true,
@@ -469,10 +478,19 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
     let unsubVis: (() => void) | null = null;
     let unsubRemoved: (() => void) | null = null;
     let unsubInputs: (() => void) | null = null;
+    let unsubStay: (() => void) | null = null;
+    // Penjaga mount: sinkron balik Vela → terminal dibungkam total di awal hidup
+    // chart. Hydrate workspace persist bisa memancarkan market:changed untuk
+    // simbol LAMA beberapa detik setelah mount — kalau lolos, pilihan aset yang
+    // dilakukan pengguna (mis. dari Workspace Aset, lalu pindah ke Chart)
+    // tergantikan aset lama. State terminal adalah sumber kebenaran saat mount.
+    const mountedAt = Date.now();
 
     const syncBack = (velaSymbol: string, velaTf: string) => {
       const mapped = fromVelaMarket(velaSymbol);
       if (!mapped) return;
+      // (0) Penjaga mount: abaikan semua event di awal hidup chart (hydrate persist).
+      if (Date.now() - mountedAt < MOUNT_GUARD_MS) return;
       const tf = velaTfToTerminal(velaTf);
       const key = marketKey(mapped, tf);
       // (1) Echo persis dari setMarket yang kita picu sendiri:
@@ -503,6 +521,35 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
       .then(() => {
         if (disposed) return;
         chartRef.current = ws.chart;
+
+        // Sinkron paksa pasca-ready: efek sinkron pertama hanya MENCATAT key
+        // (chart belum siap saat itu), dan persist bisa memulihkan simbol lama
+        // di sini. State terminal saat mount adalah sumber kebenaran — terapkan.
+        const readyKey = `${market0.symbol}|${terminalTfToVela(timeframe)}`;
+        appliedRef.current = readyKey;
+        pendingIntentRef.current = { key: readyKey, at: Date.now() };
+        appliedHistoryRef.current.set(readyKey, Date.now());
+        void ws.chart
+          .setMarket({ symbol: market0.symbol, timeframe: terminalTfToVela(timeframe) })
+          .catch(() => {
+            /* gagal jaringan/provider: pengguna bisa tekan retry chart */
+          });
+
+        // Alat menggambar satu penempatan: setiap alat non-aktif otomatis setelah
+        // SATU objek selesai digambar — tekan lagi alatnya bila ingin menambah.
+        // Paksa OFF di setiap mount (nilai persist pengguna tidak membawa pengaruh)
+        // dan bentahkan toggle "stay" di toolbar kembali ke OFF bila dinyalakan.
+        try {
+          const drawings = ws.chart.drawings as
+            | { setStayMode?: (on: boolean) => unknown; getStayMode?: () => boolean }
+            | undefined;
+          drawings?.setStayMode?.(false);
+          unsubStay = ws.chart.on('drawing:stay', (ev: { on?: boolean }) => {
+            if (ev?.on === true) drawings?.setStayMode?.(false);
+          });
+        } catch {
+          /* renderer tanpa permukaan drawings — lewati */
+        }
 
         // Sinkron balik: simbol/timeframe dipilih dari dalam chart Vela → state terminal.
         unsubMarket = ws.chart.on('market:changed', (ev) => {
@@ -584,6 +631,7 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
       }
       try {
         unsubMarket?.();
+        unsubStay?.();
         unsubVis?.();
         unsubRemoved?.();
         unsubInputs?.();

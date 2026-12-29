@@ -795,6 +795,25 @@ export function getCachedSymbolsSync(market: MarketType | 'all'): SymbolAsset[] 
   return symbolCache.get(market)?.data ?? [];
 }
 
+/**
+ * Cari aset Binance di katalog yang sudah termuat (sinkron, tanpa jaringan).
+ * Dipakai gerbang yang hanya membawa simbol + pasar (watchlist, workspace
+ * trade, modal akun) agar presisi harga & tick size ikut akurat.
+ */
+export function findBinanceAssetSync(
+  symbol: string,
+  market: MarketType,
+): SymbolAsset | null {
+  const target = symbol.trim().toUpperCase();
+  if (!target) return null;
+  const list = symbolCache.get(market)?.data;
+  if (!list || list.length === 0) return null;
+  for (const asset of list) {
+    if (asset.symbol === target) return asset;
+  }
+  return null;
+}
+
 export function getCachedTickerSync(symbol: string, market: MarketType): LiveTicker | null {
   const cachedDirect = tickerCache.get(`${market}:${symbol}`);
   const found = symbolCache.get(market)?.data.find((s) => s.symbol === symbol);

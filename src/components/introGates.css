@@ -499,6 +499,100 @@
   }
 }
 
+/* --- Gerbang 04 · Jelajah: pencarian & pintu tujuan -------------------------- */
+
+.ig-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+  min-height: 52px;
+  padding: 0 8px 0 14px;
+  border-radius: 14px;
+  background: rgba(18, 18, 21, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(217, 155, 56, 0.28);
+  color: rgba(245, 201, 112, 0.8);
+  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.ig-search:focus-within {
+  border-color: rgba(245, 201, 112, 0.55);
+  box-shadow: 0 0 0 1px rgba(217, 155, 56, 0.2), 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+
+.ig-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--pm-text, #f2f0eb);
+  font-size: 14px;
+  font-family: var(--font-sans);
+}
+
+.ig-search input::placeholder {
+  color: rgba(168, 162, 158, 0.6);
+}
+
+.ig-search-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: none;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  color: #0b0b0d;
+  background: linear-gradient(180deg, #f5c970, #d99b38);
+  transition: filter 0.3s ease, opacity 0.3s ease;
+}
+
+.ig-search-go:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ig-search-go:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+
+.ig-gate-grid {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ig-gate-grid .ig-cta-solid,
+.ig-gate-grid .ig-cta-ghost {
+  flex: 1 1 220px;
+}
+
+.ig-info {
+  max-width: 520px;
+}
+
+.ig-info .ig-row-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(217, 155, 56, 0.1);
+  border: 1px solid rgba(217, 155, 56, 0.26);
+  color: #eab354;
+}
+
 /* --- penyesuaian beban render per perangkat (html[data-perf-tier]) --------- */
 /* low: hp hemat daya / banyak core kecil / Save-Data — efek termahal dimatikan,
    identitas visual (gradien, serif, hairline) tetap utuh. */
@@ -516,6 +610,12 @@ html[data-perf-tier='low'] .ig-card {
 html[data-perf-tier='low'] .ig-cta-ghost {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+html[data-perf-tier='low'] .ig-search {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(18, 18, 21, 0.94);
 }
 
 html[data-perf-tier='low'] .ig-grad-text {

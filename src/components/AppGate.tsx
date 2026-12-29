@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
 import { warmupSymbolsBackground } from '../services/binanceApi';
 import { SplashGlobe3D } from './SplashGlobe3D';
-import { KapabilitasGate, OvertureGate, PengantarGate } from './IntroGates';
+import { HubGate, KapabilitasGate, OvertureGate, PengantarGate } from './IntroGates';
+import { setTerminalEntryIntent } from '../app/entryIntent';
 import './introGates.css';
 
 const BOOT_MIN_MS = 3_000;
@@ -10,15 +11,34 @@ const BOOT_MAX_MS = 5_000;
 
 /**
  * Alur masuk aplikasi:
- *   overture → pengantar → kapabilitas → boot → app
- * Tiga gerbang pembuka memperkenalkan projek sebelum terminal di-boot.
+ *   overture → pengantar → kapabilitas → hub → boot → app
+ *
+ * Empat gerbang pembuka memperkenalkan projek di web; gerbang terakhir
+ * (Jelajah) adalah workspace tampilan awal — cari aset, pilih tujuan.
+ * App terpasang (PWA standalone / ?app=1) melewati semua gerbang dan
+ * langsung boot ke terminal, sesuai peran app sebagai aplikasi harian.
  */
-type GatePhase = 'overture' | 'pengantar' | 'kapabilitas' | 'boot' | 'app';
+type GatePhase = 'overture' | 'pengantar' | 'kapabilitas' | 'hub' | 'boot' | 'app';
 
-const GATE_ORDER: readonly GatePhase[] = ['overture', 'pengantar', 'kapabilitas'];
+const GATE_ORDER: readonly GatePhase[] = ['overture', 'pengantar', 'kapabilitas', 'hub'];
 
 const isGate = (p: GatePhase): p is Exclude<GatePhase, 'boot' | 'app'> =>
-  p === 'overture' || p === 'pengantar' || p === 'kapabilitas';
+  GATE_ORDER.includes(p);
+
+/** App terpasang? PWA standalone (Android/desktop) atau add-to-home-screen iOS. */
+function isStandaloneApp(): boolean {
+  try {
+    const nav = navigator as Navigator & { standalone?: boolean };
+    if (nav.standalone === true) return true;
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) {
+      return true;
+    }
+    // Override eksplisit (ujian / tautan kiosk).
+    return new URLSearchParams(window.location.search).get('app') === '1';
+  } catch {
+    return false;
+  }
+}
 
 const BootScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const [progress, setProgress] = useState(6);
@@ -73,19 +93,32 @@ const BootScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
 };
 
 export const AppGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [phase, setPhase] = useState<GatePhase>('overture');
+  const [phase, setPhase] = useState<GatePhase>(() => (isStandaloneApp() ? 'boot' : 'overture'));
 
   const advanceGate = useCallback(() => {
     setPhase((p) => {
       const i = GATE_ORDER.indexOf(p);
       if (i >= 0 && i < GATE_ORDER.length - 1) return GATE_ORDER[i + 1];
-      if (p === 'kapabilitas') return 'boot';
+      if (p === 'hub') return 'boot';
       return p;
     });
   }, []);
 
-  const skipToEntry = useCallback(() => setPhase('kapabilitas'), []);
-  const enterTerminal = useCallback(() => setPhase('boot'), []);
+  const skipToEntry = useCallback(() => setPhase('hub'), []);
+  const enterTerminal = useCallback(() => {
+    // Eksplisit ke chart: tombol "Masuk ke Terminal" berarti inti terminal,
+    // bukan melanjutkan layar terakhir yang tersimpan di perangkat.
+    setTerminalEntryIntent({ screen: 'chart' });
+    setPhase('boot');
+  }, []);
+  const browseAssets = useCallback(() => {
+    setTerminalEntryIntent({ screen: 'assets' });
+    setPhase('boot');
+  }, []);
+  const searchFromHub = useCallback((query: string) => {
+    setTerminalEntryIntent({ screen: 'chart', searchQuery: query });
+    setPhase('boot');
+  }, []);
   const handleBootDone = useCallback(() => setPhase('app'), []);
 
   // pemanasan katalog simbol selama gerbang dibuka (idempotent di service)
@@ -122,7 +155,14 @@ export const AppGate: React.FC<{ children: React.ReactNode }> = ({ children }) =
           <div className="ig-grain" aria-hidden="true" />
           {phase === 'overture' && <OvertureGate onContinue={advanceGate} onSkip={skipToEntry} />}
           {phase === 'pengantar' && <PengantarGate onContinue={advanceGate} onSkip={skipToEntry} />}
-          {phase === 'kapabilitas' && <KapabilitasGate onEnter={enterTerminal} />}
+          {phase === 'kapabilitas' && <KapabilitasGate onEnter={advanceGate} />}
+          {phase === 'hub' && (
+            <HubGate
+              onEnterTerminal={enterTerminal}
+              onBrowseAssets={browseAssets}
+              onSearchAsset={searchFromHub}
+            />
+          )}
           <div key={phase} className="ig-veil" aria-hidden="true" />
         </div>
       )}

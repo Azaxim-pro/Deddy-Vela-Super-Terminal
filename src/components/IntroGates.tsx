@@ -1,11 +1,24 @@
-import React from 'react';
-import { ArrowRight, Gauge, Moon, NotebookPen, PenTool, Radio, Smartphone } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  ArrowRight,
+  Gauge,
+  HardDrive,
+  KeyRound,
+  Layers,
+  Moon,
+  NotebookPen,
+  PenTool,
+  Radio,
+  Search,
+  Smartphone,
+} from 'lucide-react';
 import './introGates.css';
 
 /**
  * Gerbang Pembuka — lapisan presentasi sebelum terminal.
- * Tiga babak: Overture (identitas), Pengantar (cerita projek),
- * Kapabilitas (info fitur + pintu masuk). Digerakkan dari AppGate.
+ * Empat babak: Overture (identitas), Pengantar (cerita projek),
+ * Kapabilitas (info fitur), Jelajah (workspace awal: cari & pilih tujuan).
+ * Digerakkan dari AppGate. App terpasang (PWA standalone) melewati semuanya.
  */
 
 const dly = (ms: number) => ({ '--d': `${ms}ms` } as React.CSSProperties);
@@ -18,7 +31,7 @@ const GateSkip: React.FC<{ onSkip: () => void }> = ({ onSkip }) => (
 
 const GateRail: React.FC<{ active: number }> = ({ active }) => (
   <div className="ig-rail" aria-hidden="true">
-    {[1, 2, 3].map((n) => (
+    {[1, 2, 3, 4].map((n) => (
       <span key={n} className={`ig-rail-seg${n <= active ? ' is-on' : ''}`} />
     ))}
   </div>
@@ -174,8 +187,8 @@ export const KapabilitasGate: React.FC<{ onEnter: () => void }> = ({ onEnter }) 
         ))}
       </div>
       <div className="ig-rise" style={dly(580)}>
-        <button type="button" className="ig-cta-solid" onClick={onEnter} data-splash-enter>
-          Masuk ke Terminal
+        <button type="button" className="ig-cta-solid" onClick={onEnter}>
+          Lanjutkan
           <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
@@ -183,3 +196,97 @@ export const KapabilitasGate: React.FC<{ onEnter: () => void }> = ({ onEnter }) 
     <GateRail active={3} />
   </div>
 );
+
+/* --- Gerbang 04 · Jelajah (workspace tampilan awal) -------------------------- */
+
+export interface HubGateProps {
+  /** Masuk terminal langsung ke chart aset aktif. */
+  onEnterTerminal: () => void;
+  /** Masuk terminal langsung ke Workspace Aset Global. */
+  onBrowseAssets: () => void;
+  /** Masuk terminal lalu buka pencarian aset global dengan query ini. */
+  onSearchAsset: (query: string) => void;
+}
+
+export const HubGate: React.FC<HubGateProps> = ({
+  onEnterTerminal,
+  onBrowseAssets,
+  onSearchAsset,
+}) => {
+  const [query, setQuery] = useState('');
+  const submitSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = query.trim();
+    if (!q) return;
+    onSearchAsset(q);
+  };
+  return (
+    <div className="ig-gate ig-gate--page" data-ig-gate="hub">
+      <div className="ig-gate-inner ig-gate-inner--left">
+        <div className="ig-rise" style={dly(80)}>
+          <span className="ig-kicker">Gerbang 04 · Jelajah</span>
+        </div>
+        <h2 className="ig-h2 ig-rise" style={dly(200)}>
+          Mulai dari <em className="ig-grad-text">mana?</em>
+        </h2>
+        <p className="ig-body ig-rise" style={dly(320)}>
+          Pilih pintu masuk Anda — cari aset dulu, jelajahi katalog pasar global,
+          atau langsung terjun ke terminal.
+        </p>
+
+        <form className="ig-search ig-rise" style={dly(450)} onSubmit={submitSearch}>
+          <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cari aset: BTC, XAUUSD, AAPL, EUR/USD…"
+            aria-label="Cari aset sebelum masuk terminal"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button type="submit" className="ig-search-go" disabled={!query.trim()}>
+            Cari
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </form>
+
+        <div className="ig-gate-grid ig-rise" style={dly(570)}>
+          <button type="button" className="ig-cta-solid" onClick={onEnterTerminal} data-splash-enter>
+            Masuk ke Terminal
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+          <button type="button" className="ig-cta-ghost" onClick={onBrowseAssets}>
+            <Layers className="w-4 h-4" aria-hidden="true" />
+            Jelajah Aset Global
+          </button>
+        </div>
+
+        <ul className="ig-rows ig-info ig-rise" style={dly(700)}>
+          <li className="ig-row">
+            <span className="ig-row-num"><KeyRound className="w-3.5 h-3.5" aria-hidden="true" /></span>
+            <div>
+              <h3>Akses terbuka</h3>
+              <p>22 penyedia data publik tanpa kunci API — crypto, forex, saham, makro.</p>
+            </div>
+          </li>
+          <li className="ig-row">
+            <span className="ig-row-num"><Smartphone className="w-3.5 h-3.5" aria-hidden="true" /></span>
+            <div>
+              <h3>Siap di layar utama</h3>
+              <p>Pasang sebagai app — layar penuh, langsung ke terminal tiap kali dibuka.</p>
+            </div>
+          </li>
+          <li className="ig-row">
+            <span className="ig-row-num"><HardDrive className="w-3.5 h-3.5" aria-hidden="true" /></span>
+            <div>
+              <h3>Milik perangkat Anda</h3>
+              <p>Favorit, ruang kerja, dan preferensi tersimpan lokal — privat dan ringan.</p>
+            </div>
+          </li>
+        </ul>
+      </div>
+      <GateRail active={4} />
+    </div>
+  );
+};
