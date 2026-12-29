@@ -29,7 +29,7 @@ import {
 import type { Timeframe } from '../types/market';
 
 export type SyncProviderId = 'binance' | FinSourceId;
-export type SyncStageStatus = 'idle' | 'running' | 'pass' | 'fail';
+export type SyncStageStatus = 'idle' | 'running' | 'pass' | 'limited' | 'fail';
 
 export interface SyncTimeframeResult {
   tf: string;
@@ -39,11 +39,17 @@ export interface SyncTimeframeResult {
   error?: string;
 }
 
+export interface ApiMarketCoverage {
+  spot: { status: 'pass' | 'fail'; catalogCount: number; quotePrice: number; candlesPassed: number; candlesTotal: number; error?: string };
+  futures: { status: 'running' | 'pass' | 'limited' | 'fail'; catalogCount: number; quotePrice: number; candlesPassed: number; candlesTotal: number; error?: string };
+}
+
 export interface ApiSyncResult {
   sourceId: SyncProviderId;
   label: string;
   status: SyncStageStatus;
   testSymbol: string;
+  markets?: ApiMarketCoverage;
   catalog: {
     status: SyncStageStatus;
     count: number;
@@ -120,7 +126,7 @@ function persistResults(results: Record<string, ApiSyncResult>): void {
 function createInitialState(): ApiSyncStoreState {
   const results = loadPersistedResults();
   const completedCount = ALL_SYNC_PROVIDER_IDS.filter(
-    (id) => results[id]?.status === 'pass' || results[id]?.status === 'fail',
+    (id) => results[id]?.status === 'pass' || results[id]?.status === 'limited' || results[id]?.status === 'fail',
   ).length;
   const timestamps = Object.values(results)
     .map((r) => r.checkedAt)
@@ -148,7 +154,7 @@ function updateResult(result: ApiSyncResult): void {
     [result.sourceId]: result,
   };
   const completedCount = ALL_SYNC_PROVIDER_IDS.filter(
-    (id) => nextResults[id]?.status === 'pass' || nextResults[id]?.status === 'fail',
+    (id) => nextResults[id]?.status === 'pass' || nextResults[id]?.status === 'limited' || nextResults[id]?.status === 'fail',
   ).length;
   storeState = {
     ...storeState,
