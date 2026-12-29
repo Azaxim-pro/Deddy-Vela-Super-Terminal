@@ -8,8 +8,62 @@ import { installGlobalButtonSounds } from './services/soundEngine.ts';
 import './index.css';
 
 installGlobalButtonSounds();
-if (import.meta.env.PROD) {
+
+/**
+ * Sinkronisasi PWA — instalan selalu tampil versi terbaru, sama 100% dengan web.
+ *
+ * registerType 'autoUpdate' membuat SW baru langsung skipWaiting + clientsClaim
+ * begitu terdeteksi. Yang kurang biasanya: halaman yang sedang berjalan tetap
+ * memakai aset lama sampai pengguna menutup aplikasi sendiri. Di sini kita:
+ *   1. Muat ulang sekali ketika SW baru mengambil alih halaman (controllerchange)
+ *      — hanya bila halaman memang sudah terkontrol (bukan install pertama).
+ *   2. Periksa SW baru setiap kali aplikasi kembali ke foreground dan setiap
+ *      15 menit selama sesi terbuka, agar instalan yang jarang ditutup tetap
+ *      mengikuti deploy terakhir.
+ */
+function setupServiceWorkerRuntime(): void {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+
+  let reloading = false;
+  const hadController = !!navigator.serviceWorker.controller;
+  const wasRecentlyReloaded = (() => {
+    try {
+      return Date.now() - Number(sessionStorage.getItem('pwa_forced_reload_at') || '0') < 10_000;
+    } catch {
+      return false;
+    }
+  })();
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading || wasRecentlyReloaded) return;
+    reloading = true;
+    try {
+      sessionStorage.setItem('pwa_forced_reload_at', String(Date.now()));
+    } catch {
+      /* no-op */
+    }
+    window.location.reload();
+  });
+
   registerSW({ immediate: true });
+
+  const checkForUpdate = async () => {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      await reg?.update();
+    } catch {
+      /* offline / privat mode: lewati */
+    }
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void checkForUpdate();
+  });
+  window.setInterval(() => void checkForUpdate(), 15 * 60 * 1000);
+}
+
+if (import.meta.env.PROD) {
+  setupServiceWorkerRuntime();
 } else if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   navigator.serviceWorker
     .getRegistrations()
