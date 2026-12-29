@@ -199,21 +199,27 @@ export default function App() {
         lines.push({ price: o.entryPrice, side, label: `${side === 'buy' ? 'BUY' : 'SELL'} ENTRY` });
       }
       if (o.takeProfit && o.takeProfit > 0) {
-        lines.push({ price: o.takeProfit, side: 'buy', label: 'TP', color: '#22C58B', showText: true });
+        lines.push({ price: o.takeProfit, label: 'TP', color: '#22C58B', showText: true });
       }
       if (o.stopLoss && o.stopLoss > 0) {
-        lines.push({ price: o.stopLoss, side: 'sell', label: 'SL', color: '#E5484D', showText: true });
+        lines.push({ price: o.stopLoss, label: 'SL', color: '#E5484D', showText: true });
       }
       if (o.liquidationPrice && o.liquidationPrice > 0) {
-        lines.push({ price: o.liquidationPrice, side: 'sell', label: 'LIQ', color: '#EAB354', showText: true });
+        // Likuidasi hanya teks, tanpa garis harga.
+        lines.push({
+          price: o.liquidationPrice,
+          label: 'LIQ',
+          color: '#EAB354',
+          showText: true,
+          textOnly: true,
+        });
       }
     }
     return lines;
   }, [openPaperOrders, symbol, market, finInstrument?.sourceId]);
 
   // Data overlay order di chart Vela untuk aset aktif: posisi terbuka per sisi (label
-  // BUY/SELL + harga rata-rata + PnL berbasis harga chart, label menempel di harga entry)
-  // dan order yang sudah ditutup
+  // label panah BUY/SELL menempel di harga entry) dan order yang sudah ditutup
   // (garis harga buka → harga tutup). 1 lot = 1 unit aset, sama dengan engine trading.
   useEffect(() => {
     const activeKey = getPaperAssetKey(symbol, market, finInstrument?.sourceId);

@@ -167,6 +167,13 @@ function applyAutoFitToVela(chart: Vela | null) {
   } catch {
     /* noop */
   }
+  // Skala harga hanya mengikuti candle chart; garis/label overlay order (entry, TP, SL,
+  // LIQ, history) tidak melebarkan jangkauan harga.
+  try {
+    chart.renderer.set('scalePriceOnly', true);
+  } catch {
+    /* noop */
+  }
   try {
     chart.resize();
   } catch {
