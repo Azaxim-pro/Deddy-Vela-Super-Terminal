@@ -499,6 +499,62 @@
   }
 }
 
+/* --- penyesuaian beban render per perangkat (html[data-perf-tier]) --------- */
+/* low: hp hemat daya / banyak core kecil / Save-Data — efek termahal dimatikan,
+   identitas visual (gradien, serif, hairline) tetap utuh. */
+html[data-perf-tier='low'] .ig-grain,
+html[data-perf-tier='mid'] .ig-grain {
+  display: none;
+}
+
+html[data-perf-tier='low'] .ig-card {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: linear-gradient(180deg, rgba(24, 24, 28, 0.94), rgba(14, 14, 17, 0.92));
+}
+
+html[data-perf-tier='low'] .ig-cta-ghost {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-perf-tier='low'] .ig-grad-text {
+  animation: none;
+}
+
+html[data-perf-tier='low'] .ig-rise {
+  animation: ig-rise-lite 0.35s ease-out both;
+  animation-delay: var(--d, 0ms);
+}
+
+html[data-perf-tier='low'] .ig-veil {
+  animation: ig-veil-lite 0.3s ease both;
+}
+
+html[data-perf-tier='low'] .ig-hairline {
+  animation-duration: 0.4s;
+}
+
+@keyframes ig-rise-lite {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ig-veil-lite {
+  0% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ig-root *,
   .ig-root {

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { MAP_GRID_W, MAP_GRID_H, MAP_LAND_B64, FINANCIAL_CENTERS, SPLASH_ARCS } from './splashWorldDots';
+import { currentPerfTier } from '../services/perfTier';
 
 const LAND_DECODED = (() => {
   try {
@@ -18,13 +19,14 @@ function isLand(gx: number, gy: number): boolean {
 
 interface GeoPoint { lon: number; lat: number; }
 
-/** Titik daratan - lampu kota (dihitung sekali, lazy, langkah 3 grid). */
-let LAND_POINTS: GeoPoint[] | null = null;
-function landPoints(): GeoPoint[] {
-  if (LAND_POINTS) return LAND_POINTS;
+/** Titik daratan - lampu kota (lazy, langkah grid sesuai tier performa, cache per langkah). */
+const LAND_POINTS_CACHE = new Map<number, GeoPoint[]>();
+function landPoints(step: number): GeoPoint[] {
+  const cached = LAND_POINTS_CACHE.get(step);
+  if (cached) return cached;
   const pts: GeoPoint[] = [];
-  for (let gy = 0; gy < MAP_GRID_H; gy += 3) {
-    for (let gx = 0; gx < MAP_GRID_W; gx += 3) {
+  for (let gy = 0; gy < MAP_GRID_H; gy += step) {
+    for (let gx = 0; gx < MAP_GRID_W; gx += step) {
       if (!isLand(gx, gy)) continue;
       pts.push({
         lon: -180 + (gx * 360) / (MAP_GRID_W - 1),
@@ -32,7 +34,7 @@ function landPoints(): GeoPoint[] {
       });
     }
   }
-  LAND_POINTS = pts;
+  LAND_POINTS_CACHE.set(step, pts);
   return pts;
 }
 
@@ -93,10 +95,22 @@ export const SplashGlobe3D: React.FC<{ compact: boolean }> = ({ compact }) => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const landPts = landPoints();
+    // ---- skala efek sesuai kemampuan perangkat (hp / tablet / desktop) ----
+    const tier = currentPerfTier();
+    const landStep = tier === 'low' ? 5 : tier === 'mid' ? 4 : 3;
+    const dprCap = tier === 'low' ? 1 : tier === 'mid' ? 1.25 : 1.5;
+    const orbitDots = tier === 'low' ? 44 : tier === 'mid' ? 60 : 72;
+    const satTrails = tier === 'low' ? 2 : tier === 'mid' ? 3 : 5;
+    const arcSegments = tier === 'low' ? 18 : 28;
+    const pulseDirs: readonly number[] = tier === 'low' ? [0] : [0, 1];
+    const reduceMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const landPts = landPoints(landStep);
 
     const buildStatic = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       canvas.width = Math.round(w * dpr);
@@ -203,8 +217,8 @@ export const SplashGlobe3D: React.FC<{ compact: boolean }> = ({ compact }) => {
 
       // ---- cincin orbit satelit (belakang: samar; depan: jelas) ----
       for (const spec of SATELLITES) {
-        for (let i = 0; i < 72; i++) {
-          const a = (i / 72) * 360;
+        for (let i = 0; i < orbitDots; i++) {
+          const a = (i / orbitDots) * 360;
           const v = satPoint(spec, a, 0, tilt);
           const px = cx + v.x * r * spec.radius;
           const py = cy - v.y * r * spec.radius;
@@ -255,7 +269,7 @@ export const SplashGlobe3D: React.FC<{ compact: boolean }> = ({ compact }) => {
         const A = FINANCIAL_CENTERS[ai];
         const B = FINANCIAL_CENTERS[bi];
         // interpolasi great-circle sederhana + ketinggian kabel
-        const segs = 28;
+        const segs = arcSegments;
         let prev: Vec3 | null = null;
         for (let s = 0; s <= segs; s++) {
           const t = s / segs;
@@ -277,8 +291,8 @@ export const SplashGlobe3D: React.FC<{ compact: boolean }> = ({ compact }) => {
           }
           prev = { x: vx, y: vy, z: vz };
         }
-        // dua pulsa data ivory hangat berlawanan arah per kabel
-        for (const dir of [0, 1]) {
+        // pulsa data ivory hangat (dua arah di perangkat mampu, satu di low)
+        for (const dir of pulseDirs) {
           const t = ((time / 3600) + dir * 0.5 + (ai * 0.13 + bi * 0.07)) % 1;
           const lon = A.lon + (B.lon - A.lon) * t;
           const lat = A.lat + (B.lat - A.lat) * t;
@@ -295,7 +309,7 @@ export const SplashGlobe3D: React.FC<{ compact: boolean }> = ({ compact }) => {
       // ---- satelit mengorbit (dot + glow champagne + ekor pendek) ----
       for (const spec of SATELLITES) {
         const angle = (time / 1000) * spec.speed * (180 / Math.PI) + spec.phase * 57.3;
-        for (let trail = 4; trail >= 0; trail--) {
+        for (let trail = satTrails - 1; trail >= 0; trail--) {
           const a = angle - trail * 3.4 * Math.sign(spec.speed);
           const w2 = satPoint(spec, a, 0, tilt);
           const px = cx + w2.x * r * spec.radius;
@@ -351,6 +365,8 @@ export const SplashGlobe3D: React.FC<{ compact: boolean }> = ({ compact }) => {
       userSpinRef.current += dx * (180 / Math.max(r, 80)) * 0.55;
       spinVelRef.current = dx * (180 / Math.max(r, 80)) * 0.55 * 0.35;
       tiltRef.current = Math.max(TILT_MIN, Math.min(TILT_MAX, tiltRef.current - dy * 0.0035));
+      // mode reduced-motion: tanpa animasi bebas, redraw hanya atas gerakan pengguna
+      if (reduceMotion) drawFrame(performance.now());
     };
     const endDrag = (e: PointerEvent) => {
       if (!dragRef.current.active || e.pointerId !== dragRef.current.id) return;
@@ -359,11 +375,18 @@ export const SplashGlobe3D: React.FC<{ compact: boolean }> = ({ compact }) => {
       try { canvas.releasePointerCapture(e.pointerId); } catch { /* no-op */ }
     };
 
-    const handleResize = () => buildStatic();
+    const handleResize = () => {
+      buildStatic();
+      if (reduceMotion) drawFrame(performance.now());
+    };
     buildStatic();
     canvas.style.cursor = 'grab';
     canvas.style.touchAction = 'none';
-    rafRef.current = requestAnimationFrame(loop);
+    if (reduceMotion) {
+      drawFrame(performance.now());
+    } else {
+      rafRef.current = requestAnimationFrame(loop);
+    }
     window.addEventListener('resize', handleResize);
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);

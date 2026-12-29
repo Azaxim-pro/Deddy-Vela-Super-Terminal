@@ -5,9 +5,12 @@ import { AppGate } from './components/AppGate.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { PWAInstallGate } from './components/PWAInstallGate.tsx';
 import { installGlobalButtonSounds } from './services/soundEngine.ts';
+import { applyPerfTier } from './services/perfTier.ts';
 import './index.css';
 
 installGlobalButtonSounds();
+// deteksi kemampuan perangkat sebelum React mount (hp / tablet / desktop)
+applyPerfTier();
 
 /**
  * Sinkronisasi PWA — instalan selalu tampil versi terbaru, sama 100% dengan web.
