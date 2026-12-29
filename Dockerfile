@@ -11,13 +11,14 @@ COPY . .
 RUN npm run build
 
 # Runtime stage — hanya dependensi runtime (server.ts: express/dotenv/tsx) + hasil build.
-# server.ts dalam mode production melayani static dist/ + proxy /api/**; folder src/ tidak dibutuhkan.
+# server.ts dalam mode production melayani static dist/, proxy /api/**, dan memakai src/validation.
 FROM node:24-slim
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 COPY package.json package-lock.json* tsconfig.json server.ts ./
 COPY server ./server
+COPY src/validation ./src/validation
 RUN npm install --omit=dev
 COPY --from=build /app/dist ./dist
 EXPOSE 3000

@@ -7,10 +7,16 @@
  * lalu dihapus — satu paket, tanpa state lintas render.
  */
 
+import type { FinSourceId } from '../services/financialSources';
+
 export interface TerminalEntryIntent {
   /** Layar workspace saat terminal pertama tampil. Default 'chart'. */
   screen?: 'chart' | 'assets' | 'trade';
-  /** Buka modal pencarian aset global dengan query ini segera setelah mount. */
+  /** Buka modal pencarian aset segera setelah mount. */
+  openSearch?: boolean;
+  /** Filter penyedia awal saat pencarian aset dibuka dari dasbor web. */
+  searchProvider?: 'global' | 'binance' | FinSourceId;
+  /** Query awal pencarian aset global. */
   searchQuery?: string;
 }
 

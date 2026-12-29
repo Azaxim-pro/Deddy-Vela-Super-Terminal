@@ -4,12 +4,7 @@ import { getLocalDbStatus } from './services/localPersistence';
 import { getPaperAssetKey } from './services/paperTradingEngine';
 import { INDICATOR_CATALOG } from './indicators/calculations';
 import type { IndicatorId } from './indicators/types';
-import {
-  type DeddyClosedTrade,
-  type DeddyOrderLine,
-  refreshDeddyOrdersOverlay,
-  setDeddyOrderOverlayData,
-} from './vela/deddyOverlays';
+import { type DeddyOrderLine } from './vela/deddyOverlays';
 import { useTerminalShellState } from './app/useTerminalShellState';
 import { usePaperTradingState } from './app/usePaperTradingState';
 import { useAccountWorkspaceState } from './app/useAccountWorkspaceState';
@@ -146,10 +141,7 @@ export default function App() {
     ticker?.value.symbol === symbol && ticker.market === market ? ticker.value : null;
   const hasVerifiedTickerPrice =
     Boolean(activeTicker) && liveVerifiedTickerKey === expectedTickerKey;
-  // Harga acuan aset aktif: candle terakhir chart (terverifikasi live) lebih dulu, agar
-  // PnL/nilai order mengikuti harga chart; ticker hanya fallback.
   const currentPrice =
-    (hasVerifiedCandlesPrice ? candles[candles.length - 1].close : undefined) ??
     activeTicker?.lastPrice ??
     (hasMatchedCandles ? candles[candles.length - 1].close : undefined) ??
     0;
@@ -196,73 +188,51 @@ export default function App() {
       if (getPaperAssetKey(o.symbol, o.market, o.sourceId) !== activeKey) continue;
       const side = o.side === 'SHORT' ? 'sell' : 'buy';
       if (o.entryPrice > 0) {
-        lines.push({ price: o.entryPrice, side, label: `${side === 'buy' ? 'BUY' : 'SELL'} ENTRY` });
+        lines.push({
+          price: o.entryPrice,
+          side,
+          kind: 'entry',
+          lineStyle: 'solid',
+          label: `${side === 'buy' ? 'BUY' : 'SELL'} ENTRY`,
+          priceText: formatPrice(o.entryPrice, pricePrecision),
+        });
       }
       if (o.takeProfit && o.takeProfit > 0) {
-        lines.push({ price: o.takeProfit, label: 'TP', color: '#22C58B', showText: true });
+        lines.push({
+          price: o.takeProfit,
+          side: 'buy',
+          kind: 'tp',
+          lineStyle: 'dashed',
+          label: 'TP',
+          color: '#22C58B',
+          priceText: formatPrice(o.takeProfit, pricePrecision),
+        });
       }
       if (o.stopLoss && o.stopLoss > 0) {
-        lines.push({ price: o.stopLoss, label: 'SL', color: '#E5484D', showText: true });
+        lines.push({
+          price: o.stopLoss,
+          side: 'sell',
+          kind: 'sl',
+          lineStyle: 'dashed',
+          label: 'SL',
+          color: '#E5484D',
+          priceText: formatPrice(o.stopLoss, pricePrecision),
+        });
       }
       if (o.liquidationPrice && o.liquidationPrice > 0) {
-        // Likuidasi hanya teks, tanpa garis harga.
         lines.push({
           price: o.liquidationPrice,
+          side: 'sell',
+          kind: 'liq',
+          lineStyle: 'dashed',
           label: 'LIQ',
           color: '#EAB354',
-          showText: true,
-          textOnly: true,
+          priceText: formatPrice(o.liquidationPrice, pricePrecision),
         });
       }
     }
     return lines;
-  }, [openPaperOrders, symbol, market, finInstrument?.sourceId]);
-
-  // Data overlay order di chart Vela untuk aset aktif: posisi terbuka per sisi (label
-  // label panah BUY/SELL menempel di harga entry) dan order yang sudah ditutup
-  // (garis harga buka → harga tutup). 1 lot = 1 unit aset, sama dengan engine trading.
-  useEffect(() => {
-    const activeKey = getPaperAssetKey(symbol, market, finInstrument?.sourceId);
-    const groups = new Map<'buy' | 'sell', { lots: number; notional: number; margin: number }>();
-    for (const o of openPaperOrders) {
-      if (getPaperAssetKey(o.symbol, o.market, o.sourceId) !== activeKey) continue;
-      const side = o.side === 'SHORT' ? 'sell' : 'buy';
-      const group = groups.get(side) ?? { lots: 0, notional: 0, margin: 0 };
-      group.lots += o.quantity;
-      group.notional += o.entryPrice * o.quantity;
-      group.margin += Number.isFinite(o.marginUsd) && o.marginUsd > 0 ? o.marginUsd : 0;
-      groups.set(side, group);
-    }
-    const positions = [...groups.entries()].map(([side, g]) => ({
-      side,
-      lots: g.lots,
-      avgEntryPrice: g.lots > 0 ? g.notional / g.lots : 0,
-      marginUsd: g.margin,
-    }));
-    const closedTrades: DeddyClosedTrade[] = paperOrders
-      .filter(
-        (o) =>
-          o.status === 'closed' &&
-          (o.exitPrice ?? 0) > 0 &&
-          Number.isFinite(o.openedAtMs) &&
-          Number.isFinite(o.closedAtMs) &&
-          getPaperAssetKey(o.symbol, o.market, o.sourceId) === activeKey,
-      )
-      .sort((a, b) => (b.closedAtMs ?? 0) - (a.closedAtMs ?? 0))
-      .slice(0, 40)
-      .map((o) => ({
-        orderId: o.orderId,
-        side: o.side === 'SHORT' ? ('sell' as const) : ('buy' as const),
-        lots: o.quantity,
-        entryPrice: o.entryPrice,
-        exitPrice: o.exitPrice ?? o.entryPrice,
-        openedAtMs: o.openedAtMs,
-        closedAtMs: o.closedAtMs ?? o.openedAtMs,
-        pnlUsd: Number.isFinite(o.realizedPnlUsd) ? o.realizedPnlUsd : 0,
-      }));
-    setDeddyOrderOverlayData({ positions, closedTrades, pricePrecision });
-    refreshDeddyOrdersOverlay();
-  }, [openPaperOrders, paperOrders, symbol, market, finInstrument?.sourceId, pricePrecision]);
+  }, [openPaperOrders, symbol, market, finInstrument?.sourceId, pricePrecision]);
 
   useEffect(() => {
     const nextTitle =

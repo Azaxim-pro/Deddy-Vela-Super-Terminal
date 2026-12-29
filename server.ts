@@ -1201,7 +1201,7 @@ async function startServer() {
             method: 'GET',
             headers: {
               Accept: 'application/json, application/xml;q=0.9, */*;q=0.5',
-              'User-Agent': 'DeddySuperTerminal/2.17.0 (financial-proxy)',
+              'User-Agent': 'DeddySuperTerminal/2.20.0 (financial-proxy)',
               ...resolved.headers,
             },
             signal: controller.signal,

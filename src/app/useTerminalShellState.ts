@@ -180,10 +180,14 @@ export function useTerminalShellState(): TerminalShellState {
     [],
   );
   const [assetHomeView, setAssetHomeView] = useState<'all' | 'ranking' | 'providers' | 'favorites'>('all');
-  // Hub "Cari aset": begitu terminal mount, buka pencarian global dengan query hub.
+  // Hub "Cari aset" / "Buka Penyedia": begitu terminal mount, buka pencarian dengan filter yang diminta.
   const entryQuery = entryIntent?.searchQuery ?? '';
+  const entryProvider = entryIntent?.searchProvider ?? 'global';
+  const entryOpenSearch = Boolean(entryIntent?.openSearch || entryQuery || entryIntent?.searchProvider);
   useEffect(() => {
-    if (entryQuery) openAssetSearch('chart', 'global', entryQuery);
+    if (entryOpenSearch) {
+      openAssetSearch(entryIntent?.screen === 'assets' ? 'assets' : 'chart', entryProvider, entryQuery);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [loading, setLoading] = useState(true);

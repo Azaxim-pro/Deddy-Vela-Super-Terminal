@@ -715,23 +715,36 @@ function daysAgoIso(days: number): string {
   return new Date(Date.now() - days * DAY_SEC * 1000).toISOString().slice(0, 10);
 }
 
+function parseFrankfurterPair(inst: FinInstrument): { from: string; to: string } {
+  const sym = inst.symbol?.trim();
+  if (sym && sym.includes('/')) {
+    const [a, b] = sym.split('/');
+    if (a && b) return { from: a.trim().toUpperCase(), to: b.trim().toUpperCase() };
+  }
+  const native = inst.native.trim().toUpperCase();
+  const quote = inst.quote?.trim().toUpperCase();
+  if (quote && native.length > quote.length && native.endsWith(quote)) {
+    return { from: native.slice(0, native.length - quote.length), to: quote };
+  }
+  return { from: native.slice(0, 3), to: native.slice(3) };
+}
+
 async function fetchReferenceCandles(inst: FinInstrument, tf: Timeframe, limit: number): Promise<Candle[]> {
   const spanDays = Math.max(90, Math.min(limit, 1200) * (tf === '1M' ? 30 : tf === '1w' ? 7 : 1.5));
   const start = daysAgoIso(Math.min(spanDays, 3650));
   const end = daysAgoIso(0);
 
   if (inst.sourceId === 'frankfurter') {
-    const from = inst.native.slice(0, 3);
-    const to = inst.native.slice(3, 6);
+    const { from, to } = parseFrankfurterPair(inst);
     const timesSec: number[] = [];
     const closes: number[] = [];
 
     try {
-      // Coba endpoint v2 (laporan 2026) terlebih dahulu
+      // Coba endpoint v2 (laporan 2026) terlebih dahulu — mendukung fiat & aset >3 huruf (mis. AAVE)
       const groupParam = tf === '1M' ? '&group=month' : tf === '1w' ? '&group=week' : '';
       const rawV2 = (await finGet(
         'frankfurter',
-        `/v2/rates?from=${start}&to=${end}&base=${from}&quotes=${to}${groupParam}`,
+        `/v2/rates?from=${start}&to=${end}&base=${encodeURIComponent(from)}&quotes=${encodeURIComponent(to)}${groupParam}`,
         { ttlMs: 900_000 },
       )) as unknown;
       if (Array.isArray(rawV2)) {
@@ -745,11 +758,15 @@ async function fetchReferenceCandles(inst: FinInstrument, tf: Timeframe, limit: 
         }
       }
     } catch {
-      // Fallback mulus ke v1
+      // Fallback mulus ke v1 untuk kode fiat 3-huruf
     }
 
-    if (closes.length === 0) {
-      const raw = (await finGet('frankfurter', `/v1/${start}..?base=${from}&symbols=${to}`, { ttlMs: 900_000 })) as Raw;
+    if (closes.length === 0 && from.length === 3 && to.length === 3) {
+      const raw = (await finGet(
+        'frankfurter',
+        `/v1/${start}..?base=${encodeURIComponent(from)}&symbols=${encodeURIComponent(to)}`,
+        { ttlMs: 900_000 },
+      )) as Raw;
       const rates = (raw.rates as Raw) ?? {};
       const entries = Object.keys(rates).sort();
       for (const d of entries) {
@@ -766,12 +783,23 @@ async function fetchReferenceCandles(inst: FinInstrument, tf: Timeframe, limit: 
   }
 
   if (inst.sourceId === 'bankofcanada') {
-    const raw = (await finGet(
+    const enc = encodeURIComponent(inst.native);
+    let raw = (await finGet(
       'bankofcanada',
-      `/observations/${encodeURIComponent(inst.native)}/json?start_date=${start}&end_date=${end}`,
+      `/observations/${enc}/json?start_date=${start}&end_date=${end}`,
       { ttlMs: 900_000 },
     )) as Raw;
-    const obs = (raw.observations as Array<Raw>) ?? [];
+    let obs = (raw.observations as Array<Raw>) ?? [];
+    // Seri bulanan/tahunan (mis. FXA*/FXM*) dapat kosong pada jendela tanggal pendek — fallback ke recent.
+    if (obs.length === 0) {
+      const recent = Math.min(Math.max(limit, 30), 200);
+      raw = (await finGet(
+        'bankofcanada',
+        `/observations/${enc}/json?recent=${recent}`,
+        { ttlMs: 900_000 },
+      )) as Raw;
+      obs = (raw.observations as Array<Raw>) ?? [];
+    }
     const timesSec: number[] = [];
     const closes: number[] = [];
     for (const row of obs) {
@@ -1006,18 +1034,26 @@ export async function fetchFinQuote(inst: FinInstrument): Promise<FinQuote> {
       return { price: num(entry.usd), changePct: num(entry.usd_24h_change) };
     }
     case 'frankfurter': {
-      const from = inst.native.slice(0, 3);
-      const to = inst.native.slice(3, 6);
+      const { from, to } = parseFrankfurterPair(inst);
       try {
-        const rawV2 = (await finGet('frankfurter', `/v2/rates?base=${from}&quotes=${to}`, { ttlMs: 900_000 })) as unknown;
+        const rawV2 = (await finGet(
+          'frankfurter',
+          `/v2/rates?base=${encodeURIComponent(from)}&quotes=${encodeURIComponent(to)}`,
+          { ttlMs: 900_000 },
+        )) as unknown;
         if (Array.isArray(rawV2) && rawV2[0]) {
           const r = num((rawV2[0] as Raw).rate);
           if (Number.isFinite(r) && r > 0) return { price: r };
         }
       } catch {
-        // Fallback v1
+        // Fallback v1 untuk kode fiat 3-huruf
       }
-      const raw = (await finGet('frankfurter', `/v1/latest?base=${from}&symbols=${to}`, { ttlMs: 900_000 })) as Raw;
+      if (from.length !== 3 || to.length !== 3) return { price: Number.NaN };
+      const raw = (await finGet(
+        'frankfurter',
+        `/v1/latest?base=${encodeURIComponent(from)}&symbols=${encodeURIComponent(to)}`,
+        { ttlMs: 900_000 },
+      )) as Raw;
       const rates = (raw.rates as Raw) ?? {};
       return { price: num(rates[to] ?? rates[to.toLowerCase()]) };
     }

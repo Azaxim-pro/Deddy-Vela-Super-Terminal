@@ -43,6 +43,7 @@ import {
   FIN_SOURCE_BY_ID,
   buildCustomFinInstrument,
   fetchLiveCatalog,
+  registerDynamicFinInstrument,
   searchFinInstruments,
   type FinInstrument,
   type FinSourceId,
@@ -59,6 +60,7 @@ interface AssetSearchModalProps {
   currentSymbol: string;
   currentMarket: MarketType;
   currentTimeframe: Timeframe;
+  currentFinInstrument?: FinInstrument | null;
   initialProvider?: SearchProviderFilter;
   initialQuery?: string;
   searchMode?: SearchMode;
@@ -104,6 +106,7 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
   currentSymbol,
   currentMarket,
   currentTimeframe,
+  currentFinInstrument = null,
   initialProvider = 'global',
   initialQuery = '',
   searchMode = 'assets',
@@ -306,13 +309,9 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
     (listing: GlobalSourceListing) => {
       setSelectionError(null);
       if (listing.sourceId === 'binance' && listing.binanceAsset) {
-        const chosen = listing.binanceAsset;
-        if (chosen.lastPrice <= 0) {
-          onSelectAsset({ ...chosen, lastPrice: 0.01 });
-          onClose();
-          return;
-        }
-        const valid = validateSymbolAsset(chosen);
+        const raw = listing.binanceAsset;
+        const candidate = raw.lastPrice <= 0 ? { ...raw, lastPrice: 0.01 } : raw;
+        const valid = validateSymbolAsset(candidate);
         if (!valid.ok) {
           setSelectionError(valid.error);
           return;
@@ -322,7 +321,8 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
         return;
       }
       if (listing.finInstrument) {
-        onSelectFinInstrument?.(listing.finInstrument);
+        const registered = registerDynamicFinInstrument(listing.finInstrument);
+        onSelectFinInstrument?.(registered);
         onClose();
       }
     },
@@ -664,8 +664,15 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
                   const isSelected = idx === selectedIndex;
                   const isCurrent =
                     preferred.sourceId === 'binance'
-                      ? preferred.nativeSymbol === currentSymbol && preferred.market === currentMarket
-                      : item.displaySymbol === currentSymbol;
+                      ? !currentFinInstrument &&
+                        preferred.nativeSymbol === currentSymbol &&
+                        preferred.market === currentMarket
+                      : Boolean(
+                          currentFinInstrument &&
+                            preferred.finInstrument &&
+                            currentFinInstrument.sourceId === preferred.finInstrument.sourceId &&
+                            currentFinInstrument.native === preferred.finInstrument.native,
+                        );
                   const binanceSource = item.sources.find((s) => s.sourceId === 'binance');
                   const isFavorite = binanceSource
                     ? favoriteKeySet.has(`${binanceSource.nativeSymbol.toUpperCase()}_${binanceSource.market}`)
@@ -949,11 +956,16 @@ export const AssetSearchModal: React.FC<AssetSearchModalProps> = ({
                       key={`${inst.sourceId}:${inst.native}`}
                       type="button"
                       onClick={() => {
-                        onSelectFinInstrument?.(inst);
+                        const registered = registerDynamicFinInstrument(inst);
+                        onSelectFinInstrument?.(registered);
                         onClose();
                       }}
                       className={`w-full min-h-[54px] px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
-                        currentSymbol === inst.symbol ? 'bg-[#D99B38]/[0.1]' : 'hover:bg-white/[0.04]'
+                        currentFinInstrument &&
+                        currentFinInstrument.sourceId === inst.sourceId &&
+                        currentFinInstrument.native === inst.native
+                          ? 'bg-[#D99B38]/[0.1]'
+                          : 'hover:bg-white/[0.04]'
                       }`}
                     >
                       <div className="min-w-0 flex-1 flex items-center gap-2.5">

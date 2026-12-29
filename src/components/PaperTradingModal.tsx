@@ -111,7 +111,12 @@ interface PaperTradingModalProps {
     sideFilter?: PaperOrderSide | 'ALL',
     sourceId?: string
   ) => void;
-  onSelectChartAsset: (symbol: string, market: MarketType) => void;
+  onSelectChartAsset: (
+    symbol: string,
+    market: MarketType,
+    sourceId?: string,
+    finNative?: string,
+  ) => void;
 }
 
 type ModalTab = 'running' | 'history' | 'stats';
@@ -2029,7 +2034,17 @@ export const PaperTradingModal: React.FC<PaperTradingModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    onSelectChartAsset(grp.symbol, grp.market);
+                                    const refOrder = openOrders.find(
+                                      (o) =>
+                                        getPaperAssetKey(o.symbol, o.market, o.sourceId) ===
+                                        getPaperAssetKey(grp.symbol, grp.market, grp.sourceId),
+                                    );
+                                    onSelectChartAsset(
+                                      grp.symbol,
+                                      grp.market,
+                                      grp.sourceId,
+                                      refOrder?.finNative,
+                                    );
                                     onClose();
                                   }}
                                   className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-[#F2F0EB] hover:text-[#F5C970] transition-colors"
@@ -2170,7 +2185,12 @@ export const PaperTradingModal: React.FC<PaperTradingModalProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    onSelectChartAsset(order.symbol, order.market);
+                                    onSelectChartAsset(
+                                      order.symbol,
+                                      order.market,
+                                      order.sourceId,
+                                      order.finNative,
+                                    );
                                     onClose();
                                   }}
                                   title="Buka chart aset ini"

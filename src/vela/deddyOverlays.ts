@@ -1,53 +1,43 @@
 /**
  * Deddy ST — overlay chart Vela untuk fitur terminal.
  *
- * `deddy.orders`: native indicator LEGEND-LESS (host-owned overlay) yang menggambar:
- *  1. Garis harga order paper-trading yang masih terbuka (ENTRY / TP / SL) — garis
- *     putus-putus. TP dan SL hanya diberi label teks pendek "TP" / "SL" (tanpa harga);
- *     LIQUIDASI hanya berupa teks "LIQ" tanpa garis. Price line Vela tidak menggambar
- *     judul, jadi teks level dibuat sebagai label terpisah.
- *  2. Label posisi terbuka: label panah pendek "▲ BUY" / "▼ SELL" DI TITIK HARGA ENTRY
- *     posisi, pada candle penutupan (candle terakhir). Tanpa lot, harga, maupun PnL.
- *  3. Order yang sudah ditutup: garis putus-putus dari harga buka → harga tutup (panah
- *     di titik tutup) plus label panah "▲ BUY" / "▼ SELL" di titik buka, tanpa info lain.
+ * `deddy.orders`: native indicator LEGEND-LESS (host-owned overlay) yang
+ * menggambar garis harga order paper-trading yang masih terbuka, jadi fitur
+ * trading simulasi tetap terlihat di chart engine Vela.
  *
- * Ketebalan garis dan ukuran label memakai satu nilai standar untuk web, PWA/app, phone,
- * tablet, maupun desktop (stage Vela render 1:1 pixel di semua perangkat).
- *
- * Data order hidup di store modul ini; pemilik UI memanggil `setDeddyOrderLines` /
- * `setDeddyOrderOverlayData` lalu `refreshDeddyOrdersOverlay(chart?)` untuk memicu
- * komputasi ulang.
+ * Data order hidup di store modul ini; pemilik UI memanggil `setDeddyOrderLines`
+ * lalu `refreshDeddyOrdersOverlay(chart)` (atau re-add indikator) untuk
+ * memicu komputasi ulang.
  */
 
-import { registerNativeIndicator, stableSeriesId } from '@luxalgo/vela/plugin';
+import { registerNativeIndicator, stableSeriesId, timeframeToMs } from '@luxalgo/vela/plugin';
 import {
-  type BoxTextSize,
   type DrawingLabel,
-  type DrawingLine,
   type NativeIndicatorContext,
+  type NativeIndicatorOutput,
+  type OHLCV,
   type PriceLine,
   type Vela,
 } from '@luxalgo/vela';
 
 export const DEDDY_ORDERS_TYPE = 'deddy.orders';
 
-const BUY_COLOR = '#22C58B';
-const SELL_COLOR = '#E5484D';
-const TEXT_ON_BUY = '#0B0B0D';
-const TEXT_ON_SELL = '#FFFFFF';
+export type DeddyOrderLineKind = 'entry' | 'tp' | 'sl' | 'liq';
 
 export interface DeddyOrderLine {
-  /** Harga order (limit/entry). */
+  /** Harga order (entry / TP / SL / likuidasi). */
   price: number;
-  /** Label pendek di garis (mis. "BUY 0.5"). */
+  /** Label pendek di garis (mis. "BUY ENTRY", "TP", "SL", "LIQ"). */
   label?: string;
-  /** Warna garis; default: hijau untuk buy, merah untuk sell. */
+  /** Warna garis dan label; default mengikuti jenis/sisi order. */
   color?: string;
   side?: 'buy' | 'sell';
-  /** Bila true, level mendapat label teks kecil `label` di ujung kanan chart. */
-  showText?: boolean;
-  /** Bila true, level HANYA ditampilkan sebagai teks (tanpa garis harga), mis. LIQ. */
-  textOnly?: boolean;
+  /** Jenis garis order agar likuidasi selalu putus-putus dan styling konsisten. */
+  kind?: DeddyOrderLineKind;
+  /** Gaya garis eksplisit; default likuidasi = 'dashed'. */
+  lineStyle?: 'solid' | 'dashed' | 'dotted';
+  /** Teks harga terformat opsional untuk ditampilkan di label. */
+  priceText?: string;
 }
 
 let orderLines: DeddyOrderLine[] = [];
@@ -60,109 +50,149 @@ export function getDeddyOrderLines(): DeddyOrderLine[] {
   return orderLines;
 }
 
-export type DeddyPositionSide = 'buy' | 'sell';
-
-/** Posisi terbuka ter-agregasi per sisi untuk aset yang sedang tampil di chart. */
-export interface DeddyOpenPosition {
-  side: DeddyPositionSide;
-  /** Total lot; 1 lot = 1 unit aset (nilai = harga aset saat ini). */
-  lots: number;
-  /** Harga order rata-rata (notional / total lot). */
-  avgEntryPrice: number;
-  /** Total margin (untuk ROE pada label). */
-  marginUsd: number;
+function toEpochMs(raw: number): number {
+  return raw > 10_000_000_000 ? raw : raw * 1000;
 }
 
-/** Order yang sudah ditutup, digambar sebagai garis harga buka → harga tutup. */
-export interface DeddyClosedTrade {
-  orderId: string;
-  side: DeddyPositionSide;
-  lots: number;
-  entryPrice: number;
-  exitPrice: number;
-  openedAtMs: number;
-  closedAtMs: number;
-  pnlUsd: number;
+function formatOverlayPrice(price: number): string {
+  if (!Number.isFinite(price) || price <= 0) return '';
+  const decimals =
+    price >= 1000 ? 2 : price >= 10 ? 3 : price >= 1 ? 4 : price >= 0.05 ? 5 : 6;
+  return price.toLocaleString('en-US', {
+    minimumFractionDigits: Math.min(decimals, 2),
+    maximumFractionDigits: decimals,
+  });
 }
 
-export interface DeddyOrderOverlayData {
-  positions: DeddyOpenPosition[];
-  closedTrades: DeddyClosedTrade[];
-  /** Jumlah desimal harga aset untuk teks label. */
-  pricePrecision: number;
+function resolveLineColor(line: DeddyOrderLine): string {
+  if (line.color) return line.color;
+  if (line.kind === 'liq') return '#EAB354';
+  if (line.kind === 'tp') return '#22C58B';
+  if (line.kind === 'sl') return '#E5484D';
+  return line.side === 'sell' ? '#E5484D' : '#22C58B';
 }
 
-const EMPTY_OVERLAY_DATA: DeddyOrderOverlayData = {
-  positions: [],
-  closedTrades: [],
-  pricePrecision: 2,
-};
-
-let overlayData: DeddyOrderOverlayData = EMPTY_OVERLAY_DATA;
-
-export function setDeddyOrderOverlayData(data: Partial<DeddyOrderOverlayData>): void {
-  const precision = Number(data.pricePrecision);
-  overlayData = {
-    positions: (data.positions ?? []).filter(
-      (p) =>
-        Number.isFinite(p.avgEntryPrice) &&
-        p.avgEntryPrice > 0 &&
-        Number.isFinite(p.lots) &&
-        p.lots > 0,
-    ),
-    closedTrades: (data.closedTrades ?? []).filter(
-      (t) =>
-        Number.isFinite(t.entryPrice) &&
-        t.entryPrice > 0 &&
-        Number.isFinite(t.exitPrice) &&
-        t.exitPrice > 0 &&
-        Number.isFinite(t.openedAtMs) &&
-        Number.isFinite(t.closedAtMs),
-    ),
-    pricePrecision:
-      Number.isFinite(precision) && precision >= 0 ? Math.min(10, Math.floor(precision)) : 2,
-  };
+function resolveLabelTextColor(bgColor: string): string {
+  const hex = bgColor.trim().replace('#', '');
+  if (hex.length === 6) {
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return luminance > 0.56 ? '#0B0B0D' : '#FFFFFF';
+  }
+  return '#0B0B0D';
 }
 
-export function getDeddyOrderOverlayData(): DeddyOrderOverlayData {
-  return overlayData;
+function resolveLineStyle(line: DeddyOrderLine): 'solid' | 'dashed' | 'dotted' {
+  // Likuidasi wajib selalu berupa garis putus-putus
+  if (line.kind === 'liq' || (line.label ?? '').toUpperCase().includes('LIQ')) {
+    return 'dashed';
+  }
+  if (line.lineStyle) return line.lineStyle;
+  if (line.kind === 'entry') return 'solid';
+  return 'dashed';
 }
 
-export interface DeddyOverlayMetrics {
-  /** Tebal garis (px) untuk garis order dan garis order tertutup. */
-  lineWidth: number;
-  /** Ukuran teks label posisi terbuka. */
-  labelSize: BoxTextSize;
-  /** Ukuran teks label level TP / SL / LIQ dan label panah BUY/SELL. */
-  levelLabelSize: BoxTextSize;
+/** Hitung jarak waktu antar candle (ms) dari histori bar atau fallback timeframe Vela. */
+export function estimateBarStepMs(
+  bars: ReadonlyArray<Pick<OHLCV, 'time'>>,
+  velaTimeframe?: string,
+): number {
+  if (bars.length >= 2) {
+    const deltas: number[] = [];
+    const start = Math.max(1, bars.length - 20);
+    for (let i = start; i < bars.length; i++) {
+      const dt = toEpochMs(bars[i]!.time) - toEpochMs(bars[i - 1]!.time);
+      if (Number.isFinite(dt) && dt > 0) deltas.push(dt);
+    }
+    if (deltas.length > 0) {
+      deltas.sort((a, b) => a - b);
+      return deltas[Math.floor(deltas.length / 2)]!;
+    }
+  }
+  if (velaTimeframe) {
+    try {
+      const tfMs = timeframeToMs(velaTimeframe);
+      if (Number.isFinite(tfMs) && tfMs > 0) return tfMs;
+    } catch {
+      /* fallback below */
+    }
+  }
+  return 60_000;
 }
 
 /**
- * Metrik visual overlay yang terstandardisasi lintas perangkat (web, PWA/app, phone,
- * tablet, desktop). Stage Vela di shell aplikasi dikompensasi terhadap zoom perangkat
- * (`.pm-vela-stage { zoom: 1 / --pm-app-scale }`, lihat index.css), sehingga chart selalu
- * render 1:1 pixel di semua perangkat — satu nilai standar berlaku di mana-mana:
- * garis tipis 1.5 px dan label kecil agar tidak menutupi candle.
+ * Bangun payload overlay order (garis harga + label teks 1 candle di sebelah kanan candle terakhir).
+ * Diekspor agar dapat diuji secara deterministik.
  */
-export function getDeddyOverlayMetrics(): DeddyOverlayMetrics {
-  return { lineWidth: 1.5, labelSize: 'small', levelLabelSize: 'small' };
-}
+export function buildDeddyOrderOverlayOutput(
+  lines: ReadonlyArray<DeddyOrderLine>,
+  bars: ReadonlyArray<Pick<OHLCV, 'time'>>,
+  velaTimeframe?: string,
+): Pick<NativeIndicatorOutput, 'series' | 'priceLines' | 'labels'> {
+  const validLines = lines.filter((l) => Number.isFinite(l.price) && l.price > 0);
+  const hasBars = bars.length > 0;
+  const lastBarTimeMs = hasBars ? toEpochMs(bars[bars.length - 1]!.time) : 0;
+  const barStepMs = hasBars ? estimateBarStepMs(bars, velaTimeframe) : 0;
+  // Tepat 1 jarak candle ke kanan dari harga/candle terakhir saat ini
+  const labelTimeMs = hasBars ? lastBarTimeMs + barStepMs : 0;
 
-function labelBase(
-  instanceId: string,
-  key: string,
-  size: BoxTextSize,
-): Pick<DrawingLabel, 'id' | 'paneId' | 'yloc' | 'size' | 'fontFamily' | 'bold' | 'overlay' | 'italic'> {
-  return {
-    id: stableSeriesId({ instanceId, kind: 'label', title: key, ordinal: 0 }),
-    paneId: '',
-    yloc: 'price',
-    size,
-    fontFamily: 'monospace',
-    bold: true,
-    italic: false,
-    overlay: true,
-  };
+  const priceLines: PriceLine[] = [];
+  const labels: DrawingLabel[] = [];
+
+  validLines.forEach((line, idx) => {
+    const color = resolveLineColor(line);
+    const lineStyle = resolveLineStyle(line);
+    const isLiq = line.kind === 'liq' || (line.label ?? '').toUpperCase().includes('LIQ');
+    const shortTitle = line.label ?? (isLiq ? 'LIQ' : `ORDER ${idx + 1}`);
+    const displayPrice = line.priceText ?? formatOverlayPrice(line.price);
+    const badgeText = displayPrice ? `${shortTitle} · ${displayPrice}` : shortTitle;
+
+    priceLines.push({
+      id: stableSeriesId({
+        instanceId: DEDDY_ORDERS_TYPE,
+        kind: 'hline',
+        title: `${shortTitle}-${idx + 1}`,
+        ordinal: idx,
+      }),
+      paneId: '',
+      price: line.price,
+      color,
+      lineStyle,
+      width: isLiq ? 1.5 : 1,
+      // Saat bar tersedia, teks dipindahkan ke kanan (+1 candle) melalui DrawingLabel agar tidak dobel di kiri.
+      title: hasBars ? undefined : shortTitle,
+    });
+
+    if (hasBars) {
+      labels.push({
+        id: stableSeriesId({
+          instanceId: DEDDY_ORDERS_TYPE,
+          kind: 'label',
+          title: `${shortTitle}-${idx + 1}`,
+          ordinal: idx,
+        }),
+        paneId: '',
+        xloc: 'bar_time',
+        x: labelTimeMs,
+        y: line.price,
+        yloc: 'price',
+        text: badgeText,
+        // `label_left` menempatkan kotak teks di sebelah KANAN titik anchor x dengan pointer mengarah ke kiri (candle terakhir).
+        style: 'label_left',
+        color,
+        textColor: resolveLabelTextColor(color),
+        size: 'tiny',
+        textAlign: 'left',
+        fontFamily: 'monospace',
+        bold: true,
+        overlay: true,
+      });
+    }
+  });
+
+  return { series: [], priceLines, labels };
 }
 
 let registered = false;
@@ -184,133 +214,24 @@ export function registerDeddyOrdersOverlay(): void {
     defaultInputs: () => ({ seed: 0 }),
     create: () => {
       let ctx: NativeIndicatorContext | null = null;
+      let latestBars: ReadonlyArray<OHLCV> = [];
+
       const compute = () => {
         if (!ctx) return;
-        const metrics = getDeddyOverlayMetrics();
-        const data = getDeddyOrderOverlayData();
-        const bars = ctx.bars();
-        const last = bars.length > 0 ? bars[bars.length - 1] : null;
-        const firstTime = bars.length > 0 ? Number(bars[0].time) : NaN;
-        const lastTime = last ? Number(last.time) : NaN;
-
-        // 1. Garis harga order terbuka (ENTRY / TP / SL) — putus-putus, tebal terstandardisasi.
-        //    Level `textOnly` (LIQ) tidak punya garis.
-        const priceLines: PriceLine[] = getDeddyOrderLines()
-          .filter((line) => !line.textOnly)
-          .map((line, idx) => ({
-            id: stableSeriesId({
-              instanceId: DEDDY_ORDERS_TYPE,
-              kind: 'hline',
-              title: line.label ?? `order-${idx + 1}`,
-              ordinal: idx,
-            }),
-            paneId: '',
-            price: line.price,
-            color: line.color ?? (line.side === 'sell' ? SELL_COLOR : BUY_COLOR),
-            lineStyle: 'dashed' as const,
-            width: metrics.lineWidth,
-            title: line.label,
-          }));
-
-        const labels: DrawingLabel[] = [];
-        const lines: DrawingLine[] = [];
-
-        // 1b. Teks level (TP / SL / LIQ): hanya "TP" / "SL" / "LIQ" di ujung kanan chart,
-        //     pada level harganya. Price line Vela tidak menggambar judul, jadi perlu label.
-        if (last) {
-          getDeddyOrderLines().forEach((line, idx) => {
-            if (!line.showText) return;
-            const color = line.color ?? (line.side === 'sell' ? SELL_COLOR : BUY_COLOR);
-            labels.push({
-              ...labelBase(
-                DEDDY_ORDERS_TYPE,
-                `level-${idx}-${line.label ?? ''}`,
-                metrics.levelLabelSize,
-              ),
-              xloc: 'bar_index',
-              x: bars.length - 1,
-              y: line.price,
-              text: line.label ?? '',
-              style: 'label_right',
-              color,
-              textColor: line.side === 'sell' ? TEXT_ON_SELL : TEXT_ON_BUY,
-              textAlign: 'center',
-            });
-          });
+        try {
+          const fromCtx = ctx.bars();
+          if (fromCtx && fromCtx.length > 0) latestBars = fromCtx;
+        } catch {
+          /* keep previous bars */
         }
-
-        // 2. Label posisi terbuka: label panah pendek "▲ BUY" / "▼ SELL" di titik harga
-        //    entry posisi, pada candle penutupan (candle terakhir). Tanpa info lain.
-        if (last) {
-          data.positions.forEach((pos, i) => {
-            const isBuy = pos.side === 'buy';
-            labels.push({
-              ...labelBase(DEDDY_ORDERS_TYPE, `position-${i}-${pos.side}`, metrics.labelSize),
-              xloc: 'bar_index',
-              x: bars.length - 1,
-              y: pos.avgEntryPrice,
-              text: `${isBuy ? '▲' : '▼'} ${isBuy ? 'BUY' : 'SELL'}`,
-              style: 'label_right',
-              color: isBuy ? BUY_COLOR : SELL_COLOR,
-              textColor: isBuy ? TEXT_ON_BUY : TEXT_ON_SELL,
-              textAlign: 'center',
-            });
-          });
-        }
-
-        // 3. Order yang sudah ditutup: garis putus-putus harga buka → harga tutup (panah
-        //    di titik tutup, warna mengikuti profit/loss) + label panah BUY/SELL di titik
-        //    buka, tanpa info lain.
-        if (last && Number.isFinite(lastTime)) {
-          for (const trade of data.closedTrades) {
-            if (trade.closedAtMs < firstTime) continue; // seluruhnya sebelum riwayat termuat
-            const x2 = Math.min(trade.closedAtMs, lastTime);
-            const x1 = Math.min(trade.openedAtMs, x2);
-            const entryIsBuy = trade.side === 'buy';
-            labels.push({
-              ...labelBase(
-                DEDDY_ORDERS_TYPE,
-                `trade-entry-${trade.orderId}`,
-                metrics.levelLabelSize,
-              ),
-              xloc: 'bar_time',
-              x: x1,
-              y: trade.entryPrice,
-              text: `${entryIsBuy ? '▲' : '▼'} ${entryIsBuy ? 'BUY' : 'SELL'}`,
-              style: 'label_right',
-              color: entryIsBuy ? BUY_COLOR : SELL_COLOR,
-              textColor: entryIsBuy ? TEXT_ON_BUY : TEXT_ON_SELL,
-              textAlign: 'center',
-            });
-            const profit = trade.pnlUsd >= 0;
-            const lineColor = profit ? BUY_COLOR : SELL_COLOR;
-            lines.push({
-              id: stableSeriesId({
-                instanceId: DEDDY_ORDERS_TYPE,
-                kind: 'line',
-                title: `trade-${trade.orderId}`,
-                ordinal: 0,
-              }),
-              paneId: '',
-              xloc: 'bar_time',
-              x1,
-              y1: trade.entryPrice,
-              x2,
-              y2: trade.exitPrice,
-              extend: 'none',
-              color: lineColor,
-              invisible: false,
-              width: metrics.lineWidth,
-              style: 'dashed',
-              arrowLeft: false,
-              arrowRight: true,
-              overlay: true,
-            });
-          }
-        }
-
-        ctx.emit({ series: [], priceLines, labels, lines });
+        const output = buildDeddyOrderOverlayOutput(
+          getDeddyOrderLines(),
+          latestBars,
+          ctx.timeframe,
+        );
+        ctx.emit(output);
       };
+
       return {
         start: (c) => {
           ctx = c;
@@ -318,37 +239,29 @@ export function registerDeddyOrdersOverlay(): void {
         },
         onBars: compute,
         onViewport: () => {},
-        setInputs: () => compute(),
+        setInputs: compute,
         suspend: () => {},
         resume: compute,
         stop: () => {
           ctx = null;
+          latestBars = [];
         },
       };
     },
   });
 }
 
-let activeChart: Vela | null = null;
-
-/**
- * Pemicu komputasi ulang overlay pada chart yang sedang jalan. Bila `chart` diberikan,
- * chart itu juga dicatat sebagai chart aktif sehingga pemanggilan berikutnya tanpa argumen
- * (mis. dari App setelah data order berubah) tetap mengenai chart yang benar.
- */
-export function refreshDeddyOrdersOverlay(chart?: Vela): void {
-  if (chart) activeChart = chart;
-  const target = chart ?? activeChart;
-  if (!target) return;
+/** Pemicu komputasi ulang overlay pada chart yang sedang jalan. */
+export function refreshDeddyOrdersOverlay(chart: Vela): void {
   try {
-    const existing = target
+    const existing = chart
       .indicators()
       .find((h) => h.nativeType === DEDDY_ORDERS_TYPE);
     const seed = Math.floor(Math.random() * 1_000_000);
     if (existing) {
       existing.setInputs({ seed });
     } else {
-      target.addNativeIndicator(DEDDY_ORDERS_TYPE, { inputs: { seed } });
+      chart.addNativeIndicator(DEDDY_ORDERS_TYPE, { inputs: { seed } });
     }
   } catch {
     /* chart belum siap / sedang berpindah pasar — abaikan */

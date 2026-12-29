@@ -15,7 +15,11 @@ import {
   saveLocalWatchlistSync,
 } from '../services/paperStorage';
 import { validateMarket, validateSymbol, validateWatchlistItemInput } from '../validation/index';
-import { findBinanceAssetSync } from '../services/binanceApi';
+import {
+  findFinInstrument,
+  registerDynamicFinInstrument,
+  type FinSourceId,
+} from '../services/financialSources';
 import {
   getLocalFavorites,
   resolveTimeframeForMarket,
@@ -49,7 +53,12 @@ export interface AccountActionsApi {
   handleToggleFavoriteAsset: (targetSym: string, targetMkt: MarketType) => Promise<void>;
   handleToggleCurrentWatchlist: () => Promise<void>;
   handleRemoveWatchlistItem: (sym: string, mkt: MarketType) => Promise<void>;
-  handleSelectWatchlistAsset: (sym: string, mkt: MarketType) => void;
+  handleSelectWatchlistAsset: (
+    sym: string,
+    mkt: MarketType,
+    sourceId?: string,
+    finNative?: string,
+  ) => void;
   handleResetChartDefault: () => void;
 }
 
@@ -62,8 +71,6 @@ export function useAccountActions(deps: AccountActionsDeps): AccountActionsApi {
     setMarket,
     setTimeframe,
     setFinInstrument,
-    setPricePrecision,
-    setTickSize,
     chartHandleRef,
     userMutatedWatchlistRef,
     userMutatedWorkspaceRef,
@@ -268,25 +275,32 @@ export function useAccountActions(deps: AccountActionsDeps): AccountActionsApi {
     [user]
   );
 
-  const handleSelectWatchlistAsset = useCallback((sym: string, mkt: MarketType) => {
-    const sRes = validateSymbol(sym);
-    const mRes = validateMarket(mkt);
-    if (!sRes.ok || !mRes.ok) return;
-    userMutatedWorkspaceRef.current = true;
-    // Gerbang hanya membawa simbol + pasar (watchlist / workspace trade / modal
-    // akun): pastikan keluar dari instrument finansial aktif, dan presisi harga
-    // + tick size ikut katalog — kalau tidak, chart bisa terbuka dengan aset
-    // lama (finInstrument masih menempel) atau format harga salah.
-    setFinInstrument(null);
-    setSymbol(sRes.value);
-    setMarket(mRes.value);
-    setTimeframe((prev) => resolveTimeframeForMarket(prev, mRes.value));
-    const asset = findBinanceAssetSync(sRes.value, mRes.value);
-    if (asset) {
-      setPricePrecision(asset.pricePrecision);
-      setTickSize(asset.tickSize);
-    }
-  }, []);
+  const handleSelectWatchlistAsset = useCallback(
+    (sym: string, mkt: MarketType, sourceId?: string, finNative?: string) => {
+      userMutatedWorkspaceRef.current = true;
+      if (sourceId && sourceId !== 'binance' && finNative) {
+        const inst = findFinInstrument(sourceId as FinSourceId, finNative);
+        if (inst) {
+          const registered = registerDynamicFinInstrument(inst);
+          setFinInstrument(registered);
+          setSymbol(registered.symbol);
+          setMarket('spot');
+          setTimeframe((prev) =>
+            registered.tfs.includes(prev) ? prev : (registered.tfs[0] ?? '1d'),
+          );
+          return;
+        }
+      }
+      const sRes = validateSymbol(sym);
+      const mRes = validateMarket(mkt);
+      if (!sRes.ok || !mRes.ok) return;
+      setFinInstrument(null);
+      setSymbol(sRes.value);
+      setMarket(mRes.value);
+      setTimeframe((prev) => resolveTimeframeForMarket(prev, mRes.value));
+    },
+    [],
+  );
 
   const handleResetChartDefault = useCallback(() => {
     chartHandleRef.current?.resetToDefaultView();

@@ -1402,9 +1402,30 @@ export async function fetchLiveCatalog(
       case 'bankofcanada': {
         const raw = (await finGet('bankofcanada', '/lists/series/json', { ttlMs: LIVE_CATALOG_TTL_MS })) as RawObj;
         const seriesObj = (raw.series as Record<string, RawObj>) ?? {};
-        liveItems = cap(Object.entries(seriesObj).filter(([k]) => k.startsWith('FX'))).map(([k, v]) => {
+        const entries = Object.entries(seriesObj)
+          .filter(([k]) => k.startsWith('FX') && !k.endsWith('_CHANGES'))
+          .sort(([ak, av], [bk, bv]) => {
+            const rank = (k: string, v: RawObj) => {
+              const d = String(v.description ?? '').toLowerCase();
+              if (d.startsWith('daily') || (!k.startsWith('FXA') && !k.startsWith('FXM'))) return 0;
+              if (d.startsWith('monthly') || k.startsWith('FXM')) return 1;
+              return 2;
+            };
+            const ra = rank(ak, av);
+            const rb = rank(bk, bv);
+            if (ra !== rb) return ra - rb;
+            return ak.localeCompare(bk);
+          });
+        liveItems = cap(entries).map(([k, v]) => {
           const label = String(v.label ?? k);
-          return makeInst('bankofcanada', k, k, `${label} (BoC Valet)`, 'CAD', { seriesKind: 'close' });
+          const desc = String(v.description ?? '');
+          const freq = desc.toLowerCase().startsWith('annual')
+            ? 'Annual'
+            : desc.toLowerCase().startsWith('monthly')
+              ? 'Monthly'
+              : 'Daily';
+          const quote = label.includes('/') ? label.split('/')[1]!.trim().toUpperCase() : 'CAD';
+          return makeInst('bankofcanada', k, k, `${label} · ${freq} (BoC Valet)`, quote, { seriesKind: 'close' });
         });
         break;
       }
@@ -1459,12 +1480,23 @@ export function buildCustomFinInstrument(sourceId: FinSourceId, rawInput: string
     quote = 'IDX';
     seriesKind = 'close';
   } else if (sourceId === 'frankfurter' || sourceId === 'fawaz') {
-    const pair = cleaned.toUpperCase().replace(/[^A-Z]/g, '');
-    if (pair.length !== 6) return null;
-    native = pair;
-    display = `${pair.slice(0, 3)}/${pair.slice(3, 6)}`;
-    quote = pair.slice(3, 6);
-    seriesKind = 'close';
+    if (sourceId === 'frankfurter' && cleaned.includes('/')) {
+      const [baseRaw, quoteRaw] = cleaned.split('/');
+      const base = (baseRaw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const q = (quoteRaw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (base.length < 2 || q.length < 2) return null;
+      native = `${base}${q}`;
+      display = `${base}/${q}`;
+      quote = q;
+      seriesKind = 'close';
+    } else {
+      const pair = cleaned.toUpperCase().replace(/[^A-Z]/g, '');
+      if (pair.length !== 6) return null;
+      native = pair;
+      display = `${pair.slice(0, 3)}/${pair.slice(3, 6)}`;
+      quote = pair.slice(3, 6);
+      seriesKind = 'close';
+    }
   } else if (sourceId === 'bitfinex') {
     const norm = cleaned.startsWith('t') ? cleaned : `t${cleaned.replace(/[^A-Za-z0-9:]/g, '').toUpperCase()}`;
     native = norm;
@@ -1568,13 +1600,31 @@ export function listFinInstruments(sourceId: FinSourceId): FinInstrument[] {
 }
 
 export function findFinInstrument(sourceId: FinSourceId, native: string): FinInstrument | null {
-  const dyn = dynamicRegistry.get(registryKey(sourceId, native));
-  if (dyn) return dyn;
-  const curated = CURATED_INSTRUMENTS.find((i) => i.sourceId === sourceId && i.native === native);
-  if (curated) return curated;
-  // Izinkan resolve instrumen kustom dari persistence/Vela URL bila format valid
-  if (FIN_SOURCE_BY_ID[sourceId] && native.trim().length > 0) {
-    return buildCustomFinInstrument(sourceId, native);
+  const cleanNative = String(native ?? '').trim();
+  if (!cleanNative || !FIN_SOURCE_BY_ID[sourceId]) return null;
+
+  // 1) Exact match di registry dinamis (katalog live & instrumen kustom)
+  const exactDyn = dynamicRegistry.get(registryKey(sourceId, cleanNative));
+  if (exactDyn) return exactDyn;
+
+  // 2) Exact match di daftar kurasi bawaan
+  const exactCurated = CURATED_INSTRUMENTS.find(
+    (i) => i.sourceId === sourceId && i.native === cleanNative,
+  );
+  if (exactCurated) return exactCurated;
+
+  // 3) Fallback case-insensitive agar variasi huruf besar/kecil dari Vela/persistence tetap cocok ke aset asli
+  const lowerNative = cleanNative.toLowerCase();
+  for (const inst of dynamicRegistry.values()) {
+    if (inst.sourceId === sourceId && inst.native.toLowerCase() === lowerNative) {
+      return inst;
+    }
   }
-  return null;
+  const ciCurated = CURATED_INSTRUMENTS.find(
+    (i) => i.sourceId === sourceId && i.native.toLowerCase() === lowerNative,
+  );
+  if (ciCurated) return ciCurated;
+
+  // 4) Izinkan resolve instrumen kustom dari persistence/Vela URL bila format valid
+  return buildCustomFinInstrument(sourceId, cleanNative);
 }

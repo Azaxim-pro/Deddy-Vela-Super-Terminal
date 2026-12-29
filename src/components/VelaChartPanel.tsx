@@ -30,28 +30,6 @@ import {
   type TerminalMarketRef,
 } from '../vela/marketMap';
 import { DEDDY_VELA_STORAGE_KEY, deddyVelaTheme } from '../vela/theme';
-
-/**
- * Grace window echo-suppression sinkron balik Vela → terminal (ms).
- * Event `market:changed` yang membawa simbol lama/hydrated yang tiba dalam
- * jendela ini setelah terminal memicu setMarket dianggap stale echo, bukan
- * perubahan niat pengguna. 4 detik: cukup longgar untuk hydrate lambat,
- * cukup pendek agar interaksi asli pengguna di dalam chart tetap responsif.
- */
-const SYNC_GRACE_MS = 4_000;
-/**
- * Penjaga mount (ms): semua market:changed dalam jendela ini setelah chart
- * mount dianggap echo hydrate workspace persist dan dibuang total.
- */
-const MOUNT_GUARD_MS = 3_500;
-/**
- * Jendela echo basi (ms): market:changed yang membawa simbol yang diterapkan
- * terminal dalam jendela ini — tapi bukan intent aktif — dianggap sisa
- * teardown/hydrate, bukan perubahan pengguna. (Pemilih simbol utama di dalam
- * chart Vela sudah dialihkan ke pencarian global terminal, sehingga perubahan
- * simbol asli hampir selalu lewat state terminal.)
- */
-const STALE_ECHO_WINDOW_MS = 12_000;
 import {
   registerDeddyOrdersOverlay,
   refreshDeddyOrdersOverlay,
@@ -217,6 +195,53 @@ function applyAutoFitToVela(chart: Vela | null) {
   }
 }
 
+function inferVelaProviderName(velaSymbol: string): string {
+  const upper = velaSymbol.trim().toUpperCase();
+  if (upper.startsWith('DEDDY:')) return 'deddy';
+  if (upper.startsWith('COINBASE:')) return 'coinbase';
+  if (upper.startsWith('HYPERLIQUID:')) return 'hyperliquid';
+  return 'binance';
+}
+
+function makeVelaMarketKey(velaSymbol: string, velaTf: string): string {
+  return `${velaSymbol.trim()}|${velaTf.trim()}`;
+}
+
+/**
+ * Selaraskan simbol/provider/timeframe tersimpan Vela dengan prop terminal
+ * sebelum VelaWorkspace dipasang, agar persistence lokal tidak pernah
+ * menimpa Aset A yang baru dipilih dengan Aset B yang sebelumnya dibuka.
+ * Gambar, favorit, preset indikator, tema, dan zona waktu tetap dipertahankan.
+ */
+function syncPersistedVelaMarket(
+  storageKey: string,
+  velaSymbol: string,
+  velaTf: string,
+  provider: string,
+): void {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.charts)) return;
+    let changed = false;
+    const nextCharts = parsed.charts.map((entry) => {
+      if (!entry || typeof entry !== 'object') return entry;
+      const c = entry as Record<string, unknown>;
+      if (c.symbol !== velaSymbol || c.timeframe !== velaTf || c.provider !== provider) {
+        changed = true;
+        return { ...c, symbol: velaSymbol, timeframe: velaTf, provider };
+      }
+      return entry;
+    });
+    if (changed) {
+      window.localStorage.setItem(storageKey, JSON.stringify({ ...parsed, charts: nextCharts }));
+    }
+  } catch {
+    /* abaikan jika JSON persistence rusak; Vela akan memulainya dari props */
+  }
+}
+
 function scheduleAutoFitToVela(chart: Vela | null, timersRef: { current: number[] }) {
   if (!chart) return;
   for (const id of timersRef.current) window.clearTimeout(id);
@@ -250,13 +275,13 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
   const wsRef = useRef<VelaWorkspace | null>(null);
   const chartRef = useRef<Vela | null>(null);
   const appliedRef = useRef<string>('');
-  // Intent setMarket terakhir yang dipicu state terminal + timestamp.
-  // Dipakai untuk menekan event echo/stale dari chart (lihat syncBack).
-  const pendingIntentRef = useRef<{ key: string; at: number } | null>(null);
-  // Riwayat key yang baru saja diterapkan terminal (key -> timestamp).
-  // Event market:changed yang membawa simbol yang sudah kita tinggalkan dalam
-  // jendela pendek = echo basi (teardown langganan / hydrate provider lambat).
-  const appliedHistoryRef = useRef<Map<string, number>>(new Map());
+  const desiredMarketRef = useRef<{ symbol: string; velaTf: string; key: string }>({
+    symbol: '',
+    velaTf: '',
+    key: '',
+  });
+  const switchSeqRef = useRef(0);
+  const suppressMarketEventRef = useRef(false);
   const syncedClassicRef = useRef<Map<string, SyncedClassicEntry>>(new Map());
   const velaIdToInstanceRef = useRef<Map<string, string>>(new Map());
   const indicatorsRef = useRef<IndicatorInstance[]>(activeIndicators);
@@ -361,17 +386,8 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
     }
   };
 
-  const marketKey = (
-    ref: TerminalMarketRef | null,
-    tf: Timeframe,
-  ) =>
-    ref
-      ? `${ref.symbol}|${ref.market}|${tf}|${
-          ref.finInstrument
-            ? `${ref.finInstrument.sourceId}.${ref.finInstrument.native}`
-            : ''
-        }`
-      : '';
+  const finSourceId = finInstrument?.sourceId ?? null;
+  const finNative = finInstrument?.native ?? null;
 
   // ---- Mount: bangun workspace Vela satu kali -------------------------------
   useEffect(() => {
@@ -416,10 +432,20 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
     setDeddyOrderLines(orderLines);
 
     const market0 = toVelaMarket(symbol, market, finInstrument, timeframe);
+    const velaTf0 = terminalTfToVela(timeframe);
+    const key0 = makeVelaMarketKey(market0.symbol, velaTf0);
+    desiredMarketRef.current = { symbol: market0.symbol, velaTf: velaTf0, key: key0 };
+    appliedRef.current = key0;
+    syncPersistedVelaMarket(
+      DEDDY_VELA_STORAGE_KEY,
+      market0.symbol,
+      velaTf0,
+      inferVelaProviderName(market0.symbol),
+    );
     const ws = new VelaWorkspace(host, {
       layout: false, // satu chart penuh
       symbol: market0.symbol,
-      timeframe: terminalTfToVela(timeframe),
+      timeframe: velaTf0,
       live: true,
       theme: deddyVelaTheme(),
       providers: {
@@ -432,10 +458,6 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
       watermark: true,
       statusline: true,
       bottombar: true,
-      // Satu gerbang pencarian aset saja: chip simbol bawaan Vela (topbar di
-      // desktop, bottom bar sentuh di ponsel) dihapus — cari aset lewat tombol
-      // simbol di header terminal. Entry lain (timeframes, indikator, dsb.) utuh.
-      topbar: { left: ['compare', 'timeframes', 'style', 'layout', 'indicators', 'actions', 'undo-redo'] },
       volume: true,
       symbolMenuFromKey: true,
       animations: true,
@@ -478,42 +500,52 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
     let unsubVis: (() => void) | null = null;
     let unsubRemoved: (() => void) | null = null;
     let unsubInputs: (() => void) | null = null;
-    let unsubStay: (() => void) | null = null;
-    // Penjaga mount: sinkron balik Vela → terminal dibungkam total di awal hidup
-    // chart. Hydrate workspace persist bisa memancarkan market:changed untuk
-    // simbol LAMA beberapa detik setelah mount — kalau lolos, pilihan aset yang
-    // dilakukan pengguna (mis. dari Workspace Aset, lalu pindah ke Chart)
-    // tergantikan aset lama. State terminal adalah sumber kebenaran saat mount.
-    const mountedAt = Date.now();
 
     const syncBack = (velaSymbol: string, velaTf: string) => {
+      if (suppressMarketEventRef.current) return;
+      const incomingKey = makeVelaMarketKey(velaSymbol, velaTf);
+      if (incomingKey === desiredMarketRef.current.key) return;
       const mapped = fromVelaMarket(velaSymbol);
       if (!mapped) return;
-      // (0) Penjaga mount: abaikan semua event di awal hidup chart (hydrate persist).
-      if (Date.now() - mountedAt < MOUNT_GUARD_MS) return;
       const tf = velaTfToTerminal(velaTf);
-      const key = marketKey(mapped, tf);
-      // (1) Echo persis dari setMarket yang kita picu sendiri:
-      //     state terminal sudah sama — abaikan, jangan sentuh state.
-      if (key === appliedRef.current) return;
-      // (2) Grace window setelah terminal memicu setMarket: event dengan simbol
-      //     LAMA (echo hydrate workspace persist / antrean provider) tidak boleh
-      //     membajak pilihan aset yang baru saja dilakukan pengguna. Ini akar
-      //     bug "pilih aset A, terbuka aset B".
-      const pending = pendingIntentRef.current;
-      if (pending && Date.now() - pending.at < SYNC_GRACE_MS && pending.key !== key) {
-        return;
-      }
-      // (3) Echo basi dari simbol yang sudah kita tinggalkan baru-baru ini:
-      //     teardown langganan / penyelesaian fetch provider bisa memancarkan
-      //     market:changed jauh setelah pengguna pindah aset. Event yang cocok
-      //     dengan key yang diterapkan terminal dalam jendela ini dibuang.
-      const prevAppliedAt = appliedHistoryRef.current.get(key);
-      if (prevAppliedAt && Date.now() - prevAppliedAt < STALE_ECHO_WINDOW_MS) {
-        return;
-      }
-      appliedRef.current = key;
+      const canonical = toVelaMarket(mapped.symbol, mapped.market, mapped.finInstrument, tf);
+      const canonicalVelaTf = terminalTfToVela(tf);
+      const canonicalKey = makeVelaMarketKey(canonical.symbol, canonicalVelaTf);
+      desiredMarketRef.current = {
+        symbol: canonical.symbol,
+        velaTf: canonicalVelaTf,
+        key: canonicalKey,
+      };
+      appliedRef.current = canonicalKey;
       changeCbRef.current?.({ ...mapped, timeframe: tf });
+    };
+
+    const forceSwitchToDesired = (chart: Vela) => {
+      const target = desiredMarketRef.current;
+      if (!target.symbol) return;
+      const seq = ++switchSeqRef.current;
+      suppressMarketEventRef.current = true;
+      appliedRef.current = target.key;
+      void chart
+        .setMarket({ symbol: target.symbol, timeframe: target.velaTf })
+        .then(() => {
+          if (disposed || seq !== switchSeqRef.current) return;
+          refreshDeddyOrdersOverlay(chart);
+          scheduleAutoFitToVela(chart, fitTimersRef);
+        })
+        .catch((err) => {
+          if (disposed || seq !== switchSeqRef.current) return;
+          setNotice(
+            err instanceof Error
+              ? err.message
+              : `Gagal memuat ${target.symbol} (${target.velaTf}) di Vela.`,
+          );
+        })
+        .finally(() => {
+          if (seq === switchSeqRef.current) {
+            suppressMarketEventRef.current = false;
+          }
+        });
     };
 
     void ws.chart
@@ -522,42 +554,14 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
         if (disposed) return;
         chartRef.current = ws.chart;
 
-        // Sinkron paksa pasca-ready: efek sinkron pertama hanya MENCATAT key
-        // (chart belum siap saat itu), dan persist bisa memulihkan simbol lama
-        // di sini. State terminal saat mount adalah sumber kebenaran — terapkan.
-        const readyKey = `${market0.symbol}|${terminalTfToVela(timeframe)}`;
-        appliedRef.current = readyKey;
-        pendingIntentRef.current = { key: readyKey, at: Date.now() };
-        appliedHistoryRef.current.set(readyKey, Date.now());
-        void ws.chart
-          .setMarket({ symbol: market0.symbol, timeframe: terminalTfToVela(timeframe) })
-          .catch(() => {
-            /* gagal jaringan/provider: pengguna bisa tekan retry chart */
-          });
-
-        // Alat menggambar satu penempatan: setiap alat non-aktif otomatis setelah
-        // SATU objek selesai digambar — tekan lagi alatnya bila ingin menambah.
-        // Paksa OFF di setiap mount (nilai persist pengguna tidak membawa pengaruh)
-        // dan bentahkan toggle "stay" di toolbar kembali ke OFF bila dinyalakan.
-        try {
-          const drawings = ws.chart.drawings as
-            | { setStayMode?: (on: boolean) => unknown; getStayMode?: () => boolean }
-            | undefined;
-          drawings?.setStayMode?.(false);
-          unsubStay = ws.chart.on('drawing:stay', (ev: { on?: boolean }) => {
-            if (ev?.on === true) drawings?.setStayMode?.(false);
-          });
-        } catch {
-          /* renderer tanpa permukaan drawings — lewati */
-        }
-
-        // Sinkron balik: simbol/timeframe dipilih dari dalam chart Vela → state terminal.
+        // Sinkron balik: simbol/timeframe dipilih oleh pengguna dari dalam chart Vela → state terminal.
         unsubMarket = ws.chart.on('market:changed', (ev) => {
           const { symbol: nextSymbol, timeframe: nextTf } = ev as {
             symbol: string;
             timeframe: string;
           };
           if (nextSymbol) syncBack(nextSymbol, nextTf);
+          refreshDeddyOrdersOverlay(ws.chart);
           scheduleAutoFitToVela(ws.chart, fitTimersRef);
         });
 
@@ -593,14 +597,20 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
           syncParamsCbRef.current?.(instanceId, nextParams);
         });
 
-        // Pastikan terminal mengikuti market yang ter-restore dari persistence.
-        const current = ws.chart.market?.symbol;
-        if (current) syncBack(current, String(ws.chart.market?.timeframe ?? '15'));
+        // Terminal selalu menjadi sumber kebenaran: jika chart Vela sempat memulihkan
+        // simbol berbeda dari prop yang dipilih user, arahkan balik ke target yang tepat.
+        const currentSymbol = ws.chart.market?.symbol ?? '';
+        const currentTf = String(ws.chart.market?.timeframe ?? '');
+        const currentKey = makeVelaMarketKey(currentSymbol, currentTf);
         applyCandleColorsToVela(ws.chart, candleColorsRef.current);
         applyCrosshairToVela(ws.chart, crosshairEnabledRef.current);
-        refreshDeddyOrdersOverlay(ws.chart);
         syncClassicIndicators(ws.chart, indicatorsRef.current);
-        scheduleAutoFitToVela(ws.chart, fitTimersRef);
+        if (desiredMarketRef.current.symbol && currentKey !== desiredMarketRef.current.key) {
+          forceSwitchToDesired(ws.chart);
+        } else {
+          refreshDeddyOrdersOverlay(ws.chart);
+          scheduleAutoFitToVela(ws.chart, fitTimersRef);
+        }
       })
       .catch((err) => {
         if (!disposed) {
@@ -631,7 +641,6 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
       }
       try {
         unsubMarket?.();
-        unsubStay?.();
         unsubVis?.();
         unsubRemoved?.();
         unsubInputs?.();
@@ -657,7 +666,8 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
     const chart = chartRef.current;
     const next = toVelaMarket(symbol, market, finInstrument, timeframe);
     const velaTf = terminalTfToVela(timeframe);
-    const key = `${next.symbol}|${velaTf}`;
+    const key = makeVelaMarketKey(next.symbol, velaTf);
+    desiredMarketRef.current = { symbol: next.symbol, velaTf, key };
     setNotice(null);
 
     if (!ws || !chart) {
@@ -666,23 +676,26 @@ const VelaChartPanel = forwardRef<VelaChartPanelHandle, VelaChartPanelProps>(fun
     }
     if (appliedRef.current === key) return;
     appliedRef.current = key;
-    pendingIntentRef.current = { key, at: Date.now() };
-    appliedHistoryRef.current.set(key, Date.now());
-    // buang riwayat lebih tua dari dua kali jendela echo agar Map tetap kecil
-    const now = Date.now();
-    for (const [k, at] of appliedHistoryRef.current) {
-      if (now - at > STALE_ECHO_WINDOW_MS * 2) appliedHistoryRef.current.delete(k);
-    }
+    const seq = ++switchSeqRef.current;
+    suppressMarketEventRef.current = true;
     void ws.chart
       .setMarket({ symbol: next.symbol, timeframe: velaTf })
       .then(() => {
+        if (seq !== switchSeqRef.current) return;
+        refreshDeddyOrdersOverlay(ws.chart);
         scheduleAutoFitToVela(ws.chart, fitTimersRef);
       })
       .catch((err) => {
+        if (seq !== switchSeqRef.current) return;
         setNotice(err instanceof Error ? err.message : `Gagal memuat ${next.symbol} (${timeframe}) di Vela.`);
+      })
+      .finally(() => {
+        if (seq === switchSeqRef.current) {
+          suppressMarketEventRef.current = false;
+        }
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, market, timeframe, finInstrument]);
+  }, [symbol, market, timeframe, finInstrument, finSourceId, finNative]);
 
   // ---- Overlay order paper-trading ------------------------------------------
   useEffect(() => {

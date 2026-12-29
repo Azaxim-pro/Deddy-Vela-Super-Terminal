@@ -164,14 +164,15 @@ export function toVelaMarket(
   timeframe?: Timeframe,
 ): { symbol: string; timeframe?: string } {
   if (finInstrument) {
+    const cleanNative = finInstrument.native.trim();
     const useDeddyForCoinbase =
       finInstrument.sourceId === 'coinbase' &&
       (finInstrument.isCustom || (timeframe != null && isSubMinuteTf(timeframe)));
     if (finInstrument.sourceId === 'coinbase' && !useDeddyForCoinbase) {
-      return { symbol: `COINBASE:${finInstrument.native}` };
+      return { symbol: `COINBASE:${cleanNative}` };
     }
     return {
-      symbol: `${DEDDY_PROVIDER_PREFIX}:${finInstrument.sourceId}.${finInstrument.native}`,
+      symbol: `${DEDDY_PROVIDER_PREFIX}:${finInstrument.sourceId}.${cleanNative}`,
     };
   }
   const clean = symbol.trim().toUpperCase();
@@ -191,14 +192,16 @@ export function fromVelaMarket(velaSymbol: string): TerminalMarketRef | null {
   if (!raw) return null;
 
   const colonIdx = raw.indexOf(':');
-  const prefix = colonIdx > 0 ? raw.slice(0, colonIdx).toUpperCase() : '';
-  const rest = colonIdx > 0 ? raw.slice(colonIdx + 1) : raw;
+  const prefix = colonIdx > 0 ? raw.slice(0, colonIdx).trim().toUpperCase() : '';
+  const rest = colonIdx > 0 ? raw.slice(colonIdx + 1).trim() : raw;
+  if (!rest) return null;
 
   if (prefix === DEDDY_PROVIDER_PREFIX) {
     const dotIdx = rest.indexOf('.');
     if (dotIdx > 0) {
-      const sourceId = rest.slice(0, dotIdx) as FinSourceId;
-      const native = rest.slice(dotIdx + 1);
+      const sourceId = rest.slice(0, dotIdx).trim().toLowerCase() as FinSourceId;
+      const native = rest.slice(dotIdx + 1).trim();
+      if (!native) return null;
       const inst = findFinInstrument(sourceId, native);
       if (inst) {
         return { symbol: inst.symbol, market: 'spot', timeframe: '15m', finInstrument: inst };
@@ -212,6 +215,11 @@ export function fromVelaMarket(velaSymbol: string): TerminalMarketRef | null {
     if (inst) {
       return { symbol: inst.symbol, market: 'spot', timeframe: '15m', finInstrument: inst };
     }
+    return null;
+  }
+
+  // Jangan konversi prefix provider asing (selain BINANCE/kosong) menjadi simbol Binance
+  if (prefix && prefix !== 'BINANCE') {
     return null;
   }
 

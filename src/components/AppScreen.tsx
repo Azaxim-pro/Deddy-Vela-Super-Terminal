@@ -163,7 +163,12 @@ export interface AppScreenProps {
     createAccount: boolean
   ) => Promise<void>;
   handleSignOut: () => Promise<void>;
-  handleSelectWatchlistAsset: (sym: string, mkt: MarketType) => void;
+  handleSelectWatchlistAsset: (
+    sym: string,
+    mkt: MarketType,
+    sourceId?: string,
+    finNative?: string,
+  ) => void;
   handleRemoveWatchlistItem: (sym: string, mkt: MarketType) => Promise<void>;
   isTradeWorkspaceOpen: boolean;
   handleOpenPaperOrder: (params: {
@@ -711,6 +716,7 @@ export function AppScreen(props: AppScreenProps) {
           currentSymbol={symbol}
           currentMarket={market}
           currentTimeframe={timeframe}
+          currentFinInstrument={finInstrument}
           initialProvider={searchProvider}
           initialQuery={searchInitialQuery}
           searchMode={searchMode}

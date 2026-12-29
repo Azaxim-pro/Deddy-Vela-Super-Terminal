@@ -39,6 +39,7 @@ import {
   BINANCE_OVERVIEW_META,
   FIN_SOURCES,
   GROUP_LABELS,
+  registerDynamicFinInstrument,
   type FinInstrument,
   type FinSourceId,
 } from '../services/financialSources';
@@ -259,7 +260,8 @@ export const AssetHomeScreen: React.FC<AssetHomeScreenProps> = ({
       return;
     }
     if (listing.finInstrument) {
-      onSelectFinInstrument?.(listing.finInstrument);
+      const registered = registerDynamicFinInstrument(listing.finInstrument);
+      onSelectFinInstrument?.(registered);
     }
   };
 

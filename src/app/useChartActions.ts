@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { ALL_TIMEFRAMES, fetchKlines, prefetchKlines, resetNetworkCooldowns } from '../services/binanceApi';
 import { fetchFinCandles } from '../services/financialAdapters';
-import { FIN_SOURCE_BY_ID, type FinInstrument } from '../services/financialSources';
+import { FIN_SOURCE_BY_ID, registerDynamicFinInstrument, type FinInstrument } from '../services/financialSources';
 import { isSubMinuteTf } from '../services/subMinuteAggregator';
 import { type TerminalMarketRef } from '../vela/marketMap';
 import { validateSymbolAsset, validateTimeframeForMarket } from '../validation/index';
@@ -172,24 +172,25 @@ export function useChartActions(deps: ChartActionsDeps): ChartActionsApi {
 
   /** Pilih aset dari katalog API non-Binance mana pun. */
   const handleSelectFinInstrument = useCallback((inst: FinInstrument) => {
+    const registered = registerDynamicFinInstrument(inst);
     userMutatedWorkspaceRef.current = true;
-    setFinInstrument(inst);
-    setSymbol(inst.symbol);
+    setFinInstrument(registered);
+    setSymbol(registered.symbol);
     setMarket('spot');
-    setTimeframe((prev) => pickDefaultFinTimeframe(inst, prev));
+    setTimeframe((prev) => pickDefaultFinTimeframe(registered, prev));
   }, []);
 
   /** Sinkron balik dari chart Vela: user pindah simbol/timeframe di dalam engine Vela. */
   const handleVelaMarketChange = useCallback((ref: TerminalMarketRef) => {
+    userMutatedWorkspaceRef.current = true;
     if (ref.finInstrument) {
-      const inst = ref.finInstrument;
+      const inst = registerDynamicFinInstrument(ref.finInstrument);
       setFinInstrument(inst);
       setSymbol(inst.symbol);
       setMarket('spot');
       setTimeframe((prev) => pickDefaultFinTimeframe(inst, ref.timeframe || prev));
       return;
     }
-    userMutatedWorkspaceRef.current = true;
     setFinInstrument(null);
     setSymbol(ref.symbol);
     setMarket(ref.market);

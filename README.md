@@ -33,7 +33,9 @@ Kemampuan katalog & pencarian:
 - **Logo aset asli dari API**: komponen `AssetLogo` menampilkan gambar logo resmi yang disediakan API (seperti CoinGecko, CoinPaprika, GeckoTerminal, dan aset hasil deduplikasi lintas sumber) serta fallback monogram rapi jika URL logo tidak tersedia atau gagal dimuat.
 - **Paper trading multi-penyedia**: simulasi trading dengan margin/leverage, TP/SL otomatis, likuidasi, dan riwayat dapat dijalankan di seluruh penyedia API aktif.
 
-### 4. PWA Non-Blocking di Semua Perangkat
+### 4. Dua Pengalaman Masuk: Web Portal vs Web App Terpasang (PWA)
+- **Versi Browser Web** (`WebPortal.tsx`): menampilkan informasi projek lengkap dengan dasbor navigasi dan gerbang ke halaman **Engine Chart Vela™**, **Direktori 22 Penyedia API Publik**, **Indikator & Paper Trading**, serta **Panduan PWA & Deploy**, lengkap dengan pencarian aset cepat dan tombol **Masuk ke Terminal**.
+- **Versi Web App Terpasang / PWA** (`StandaloneGate.tsx`): tanpa dasbor dan tanpa halaman info — hanya layar pembuka ringkas dengan satu tombol gerbang **Masuk ke Terminal** untuk akses harian cepat (deteksi otomatis mode `standalone` / `minimal-ui` / `fullscreen` / iOS `navigator.standalone`, atau override `?app=1` / `?web=1`).
 - Banner instalasi tampil **ramping dan tidak menutupi teks maupun kontrol chart** di mobile, tablet, maupun desktop (memperhitungkan `--pm-header-h`, `--pm-rail-width`, dan `safe-area-inset`).
 - Dialog panduan detail (`PWAInstallModal`, termasuk langkah manual iOS Safari) hanya terbuka saat pengguna menekan tombol **Info** atau **Install** dan mendukung scroll di layar pendek/landscape.
 - Mendukung mode fullscreen (`display: fullscreen` + `display_override: ['fullscreen', 'standalone']`).
@@ -47,13 +49,20 @@ Kemampuan katalog & pencarian:
 ├── src/
 │   ├── main.tsx                      # Entry React + registerSW + PWAInstallGate
 │   ├── App.tsx                       # Shell terminal (Vela™ workspace)
+│   ├── app/
+│   │   ├── entryIntent.ts            # Intent masuk terminal (screen, search, provider)
+│   │   ├── useTerminalShellState.ts  # State shell, navigasi & pemulihan sesi
+│   │   └── ...
 │   ├── components/
+│   │   ├── AppGate.tsx               # Router gerbang Web Portal vs PWA Standalone
+│   │   ├── WebPortal.tsx             # Portal info projek & dasbor (versi browser web)
+│   │   ├── StandaloneGate.tsx        # Gerbang minimal (versi Web App terpasang)
 │   │   ├── VelaChartPanel.tsx        # Integrasi Vela™ + auto-fit view
 │   │   ├── AssetHomeScreen.tsx       # Beranda aset global 22 API + pagination
 │   │   ├── AssetSearchModal.tsx      # Pencarian global 22 API & katalog per API
 │   │   ├── AssetLogo.tsx             # Logo aset dari API + fallback monogram
 │   │   ├── IndicatorLibraryModal.tsx # Pustaka indikator kustom Deddy
-│   │   ├── PaperTradingModal.tsx      # Trading simulasi multi-penyedia
+│   │   ├── PaperTradingModal.tsx     # Trading simulasi multi-penyedia
 │   │   ├── PWAInstallGate.tsx        # Banner/chip install non-blocking responsif
 │   │   ├── PWAInstallModal.tsx       # Panduan install (scrollable, aman di mobile)
 │   │   └── ...
@@ -72,15 +81,17 @@ Kemampuan katalog & pencarian:
 │   └── financial-proxy-core.mjs      # Allowlist & cache TTL 21 API publik
 ├── api/                              # Serverless proxy (kompatibel Vercel)
 ├── vercel.json                       # Konfigurasi deploy Vercel: Vite + api/**, region sin1, fallback SPA
+├── Dockerfile                        # Multi-stage Docker build (dist + server.ts + src/validation)
 ├── .vercelignore                     # File yang diabaikan saat unggah deploy ke Vercel
 ├── public/icon.svg                   # Sumber desain ikon Deddy ST
 ├── scripts/generate-pwa-icons.mjs    # Generator ikon PWA otomatis
 ├── scripts/verify-api-sync.mjs       # Verifikasi & stress test 22 penyedia API
+├── scripts/verify-market-gates.ts    # Verifikasi gerbang aset & penyedia ke chart
 ├── docs/                             # Dokumen referensi internal (tidak ikut di-deploy)
 ├── vite.config.ts                    # Vite + vite-plugin-pwa (manifest, workbox)
 ├── NOTICE                            # Atribusi Vela™ dan penyedia data
 ├── package.json                      # Termasuk esbuild ^0.27.0 (kompatibel npm & bun)
-└── package-lock.json                # Lockfile npm — build reproducible (`npm ci`)
+└── package-lock.json                 # Lockfile npm — build reproducible (`npm ci`)
 ```
 
 ## Menjalankan Lokal
