@@ -1,12 +1,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, BarChart3 } from 'lucide-react';
+import { BarChart3 } from 'lucide-react';
 import { warmupSymbolsBackground } from '../services/binanceApi';
 import { SplashGlobe3D } from './SplashGlobe3D';
+import { KapabilitasGate, OvertureGate, PengantarGate } from './IntroGates';
+import './introGates.css';
 
 const BOOT_MIN_MS = 3_000;
 const BOOT_MAX_MS = 5_000;
 
-type GatePhase = 'splash' | 'boot' | 'app';
+/**
+ * Alur masuk aplikasi:
+ *   overture → pengantar → kapabilitas → boot → app
+ * Tiga gerbang pembuka memperkenalkan projek sebelum terminal di-boot.
+ */
+type GatePhase = 'overture' | 'pengantar' | 'kapabilitas' | 'boot' | 'app';
+
+const GATE_ORDER: readonly GatePhase[] = ['overture', 'pengantar', 'kapabilitas'];
+
+const isGate = (p: GatePhase): p is Exclude<GatePhase, 'boot' | 'app'> =>
+  p === 'overture' || p === 'pengantar' || p === 'kapabilitas';
 
 const BootScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const [progress, setProgress] = useState(6);
@@ -52,16 +64,49 @@ const BootScreen: React.FC<{ onDone: () => void }> = ({ onDone }) => {
             style={{ width: `${progress}%` }}
           />
         </div>
+        <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-[#78716C]">
+          Gerbang terakhir · menyiapkan pasar
+        </div>
       </div>
     </div>
   );
 };
 
 export const AppGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [phase, setPhase] = useState<GatePhase>('splash');
+  const [phase, setPhase] = useState<GatePhase>('overture');
 
-  const handleBootDone = useCallback(() => setPhase('app'), []);
+  const advanceGate = useCallback(() => {
+    setPhase((p) => {
+      const i = GATE_ORDER.indexOf(p);
+      if (i >= 0 && i < GATE_ORDER.length - 1) return GATE_ORDER[i + 1];
+      if (p === 'kapabilitas') return 'boot';
+      return p;
+    });
+  }, []);
+
+  const skipToEntry = useCallback(() => setPhase('kapabilitas'), []);
   const enterTerminal = useCallback(() => setPhase('boot'), []);
+  const handleBootDone = useCallback(() => setPhase('app'), []);
+
+  // pemanasan katalog simbol selama gerbang dibuka (idempotent di service)
+  useEffect(() => {
+    warmupSymbolsBackground();
+  }, []);
+
+  // lanjut gerbang lewat keyboard; klik tombol sudah ditangani onClick masing-masing
+  useEffect(() => {
+    if (!isGate(phase)) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Enter' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        advanceGate();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [phase, advanceGate]);
 
   if (phase === 'app') {
     return <>{children}</>;
@@ -69,25 +114,16 @@ export const AppGate: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   return (
     <div className="fixed inset-0 bg-[#09090B] overflow-hidden" data-app-gate={phase}>
-      <SplashGlobe3D compact={phase !== 'splash'} />
+      <SplashGlobe3D compact={phase !== 'overture'} />
 
-      {phase === 'splash' && (
-        <div
-          className="absolute inset-x-0 bottom-0 z-10 flex justify-center pb-10 sm:pb-12"
-          data-splash-screen
-        >
-          <button
-            type="button"
-            onClick={enterTerminal}
-            data-splash-enter
-            autoFocus
-            aria-label="Buka terminal"
-            title="Masuk ke terminal pasar"
-            className="min-h-[52px] px-8 py-3 rounded-xl bg-[#EAB354] hover:bg-[#F5C970] active:bg-[#D99B38] border border-[#F5C970]/40 text-[#0B0B0D] text-sm font-semibold inline-flex items-center gap-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_24px_rgba(217,155,56,0.22)] transition-all active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C970]/80"
-          >
-            <span className="whitespace-nowrap">Masuk ke Terminal</span>
-            <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-          </button>
+      {isGate(phase) && (
+        <div className="ig-root" data-ig-root={phase}>
+          <div className="ig-scrim" aria-hidden="true" />
+          <div className="ig-grain" aria-hidden="true" />
+          {phase === 'overture' && <OvertureGate onContinue={advanceGate} onSkip={skipToEntry} />}
+          {phase === 'pengantar' && <PengantarGate onContinue={advanceGate} onSkip={skipToEntry} />}
+          {phase === 'kapabilitas' && <KapabilitasGate onEnter={enterTerminal} />}
+          <div key={phase} className="ig-veil" aria-hidden="true" />
         </div>
       )}
 
